@@ -1,11 +1,23 @@
-// Spogliatoio: invia le notifiche push. La chiama il database (pg_net) con la chiave segreta PUSH_KEY.
-// Segreti della funzione: PUSH_KEY, VAPID_PUBLIC, VAPID_PRIVATE (SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY ci sono già).
+// Spogliatoio: invia le notifiche push. La chiama il database (pg_net) con la chiave segreta push_key del Vault.
+// Chiavi (push_key, vapid_public, vapid_private) nel Vault del database, lette con public.push_cfg().
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
-webpush.setVapidDetails('https://pianaecasti-oristano.github.io/spogliatoio/', env('VAPID_PUBLIC'), env('VAPID_PRIVATE'));
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+let cfg: Record<string, string> | null = null;
+async function getCfg() {
+  if (cfg) return cfg;
+  let { data, error } = await db.rpc('push_cfg');
+  if (error || !data?.push_key) throw new Error('config mancante');
+  if (!data.vapid_private) { // primo avvio: crea le chiavi VAPID e le salva nel Vault
+    const v = webpush.generateVAPIDKeys();
+    await db.rpc('push_cfg_init', { p_public: v.publicKey, p_private: v.privateKey });
+    ({ data } = await db.rpc('push_cfg'));
+  }
+  webpush.setVapidDetails('https://pianaecasti-oristano.github.io/spogliatoio/', data.vapid_public, data.vapid_private);
+  return (cfg = data);
+}
 const APP = 'https://pianaecasti-oristano.github.io/spogliatoio/';
 const COL: Record<string, string> = { '#ff5b14': 'Arancio', '#2456e8': 'Blu', '#f4f4f1': 'Bianco', '#1d1f24': 'Nero', '#d6223a': 'Rosso', '#ffc61a': 'Giallo', '#169c5a': 'Verde', '#7b3fe4': 'Viola' };
 const cn = (c: string) => COL[c] ?? 'Squadra';
@@ -16,8 +28,10 @@ const hour = (d: string) => new Intl.DateTimeFormat('it-IT', { hour: '2-digit', 
 const PREF: Record<string, string> = { conv: 'conv', rem: 'rem', full: 'full', drop: 'drop', kick: 'live', goal: 'live', end: 'mvp' };
 
 Deno.serve(async req => {
-  if (req.method !== 'POST' || req.headers.get('x-push-key') !== env('PUSH_KEY') || !env('PUSH_KEY')) return new Response('no', { status: 401 });
+  const c = await getCfg();
+  if (req.method !== 'POST' || req.headers.get('x-push-key') !== c.push_key) return new Response('no', { status: 401 });
   const b = await req.json();
+  if (b.t === 'init') return new Response('ok');
   const pref = PREF[b.t];
   if (!pref || !b.m) return new Response('skip');
   const { data: m } = await db.from('matches').select('*, groups(name)').eq('id', b.m).single();

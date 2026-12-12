@@ -21,7 +21,6 @@ let P = [], G = [], M = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
 let recovering = false, authInfo = '';
 // notifiche push
-const VAPID = 'BG1VOzO1auSTkLgnJmoYYL_0FnYS3-XCu5m7gXVQ5XQ6pXDJhgsHVGxaEDCucwfgTRx4dMpujLFOeSrGZJYoGK4';
 const NOTI = [['conv','Nuova partita','quando l\'admin crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
   ['full','Partita al completo','quando si arriva al numero giusto di giocatori'],['drop','Qualcuno non c\'è più','quando un confermato disdice'],
   ['live','Diretta','calcio d\'inizio, gol, assist, autogol e punteggio'],['mvp','Fine partita e voto MVP','risultato finale e invito a votare']];
@@ -585,7 +584,12 @@ async function pushEnable() {
   try {
     if (await Notification.requestPermission() !== 'granted') { toast('Permesso negato: le notifiche restano spente'); return; }
     const reg = await navigator.serviceWorker.ready;
-    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(VAPID)});
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const {data: key, error: ke} = await sb.rpc('push_public_key');
+      if (ke || !key) { toast('Notifiche non ancora pronte sul server'); return; }
+      sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)});
+    }
     const j = sub.toJSON();
     await sb.from('push_subs').delete().eq('endpoint', j.endpoint);
     const {error} = await sb.from('push_subs').insert({endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth});

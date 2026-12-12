@@ -334,8 +334,11 @@ revoke all on function public.admin_temp_password from public, anon;
 grant execute on function public.admin_temp_password to authenticated;
 
 -- ---------- aggiornamento: notifiche push (dicembre 2026) ----------
--- Servono le estensioni pg_net e pg_cron, la funzione "push" (supabase/functions/push) e due segreti nel Vault:
---   push_url = https://<ref>.supabase.co/functions/v1/push    push_key = una stringa a caso, uguale al segreto PUSH_KEY della funzione
+-- Servono le estensioni pg_net e pg_cron e la funzione "push" (supabase/functions/push), pubblicata senza verifica JWT.
+-- Dopo aver eseguito questa parte, cambia <ref> qui sotto ed esegui una volta (crea indirizzo e chiave segreta nel Vault):
+--   select vault.create_secret('https://<ref>.supabase.co/functions/v1/push', 'push_url');
+--   select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'push_key');
+--   select public.push_send('{"t":"init"}');   -- la funzione crea da sola le chiavi VAPID
 create extension if not exists pg_net;
 create extension if not exists pg_cron;
 
@@ -376,6 +379,30 @@ begin
 exception when others then null; -- una notifica persa non deve mai bloccare l'app
 end $$;
 revoke all on function public.push_send from public, anon, authenticated;
+
+-- la funzione "push" legge da qui le sue chiavi (solo con la service role)
+create or replace function public.push_cfg() returns json
+language sql stable security definer set search_path = public as $$
+  select json_object_agg(name, decrypted_secret) from vault.decrypted_secrets where name in ('push_key', 'vapid_public', 'vapid_private');
+$$;
+revoke all on function public.push_cfg from public, anon, authenticated;
+grant execute on function public.push_cfg to service_role;
+create or replace function public.push_cfg_init(p_public text, p_private text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'vapid_private') then
+    perform vault.create_secret(p_public, 'vapid_public'); perform vault.create_secret(p_private, 'vapid_private');
+  end if;
+end $$;
+revoke all on function public.push_cfg_init from public, anon, authenticated;
+grant execute on function public.push_cfg_init to service_role;
+-- la chiave pubblica serve all'app per iscrivere il telefono
+create or replace function public.push_public_key() returns text
+language sql stable security definer set search_path = public as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'vapid_public';
+$$;
+revoke all on function public.push_public_key from public, anon;
+grant execute on function public.push_public_key to authenticated;
 
 create or replace function public.tg_push_match() returns trigger
 language plpgsql security definer set search_path = public as $$
