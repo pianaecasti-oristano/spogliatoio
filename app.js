@@ -267,7 +267,7 @@ function vPlayers() {
         <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
-    ${adm ? `<form class="row" id="addp" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
+    ${adm ? `<form class="row" id="addp" data-g="${g.id}" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
     <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>
     <h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo. Chi è "senza account" può prendersi il suo nome.</p>
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
@@ -972,7 +972,7 @@ document.addEventListener('submit', async e => {
   if (btn) btn.disabled = true;
   if (f.id === 'addp') {
     const n = v('np').trim(); if (!n) { btn.disabled = false; return; }
-    const gid = route.slice(2);
+    const gid = f.dataset.g;
     if (await db(sb.from('players').insert({group_id: gid, name: n}), `${n} aggiunto alla rosa`)) await reload();
   } else if (f.id === 'evf') {
     const m = mt(f.dataset.m), p = v('ep'), min = Math.max(0, +v('em') || 0);
@@ -1344,7 +1344,12 @@ async function resultImage(m) {
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (route === 'profilo') safeRender(); });
 window.addEventListener('hashchange', go);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reloadSoon(); syncWake(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // quando esce una versione nuova la pagina si ricarica da sola (solo se c'era già una versione installata)
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !document.querySelector('#ov.open, .kal')) location.reload(); });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }));
+}
 
 const configured = CFG.SUPABASE_URL && !CFG.SUPABASE_URL.startsWith('INSERISCI') && window.supabase;
 if (configured) {
