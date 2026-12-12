@@ -1,0 +1,270 @@
+-- Spogliatoio: database, permessi e funzioni.
+-- Incollalo tutto in Supabase > SQL Editor e premi "Run". Si può rieseguire senza danni.
+
+
+
+-- ---------- tabelle ----------
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(name) between 1 and 60),
+  descr text not null default '',
+  color text not null default '#ff5b14',
+  invite_code text not null unique default substr(replace(gen_random_uuid()::text, '-', ''), 1, 12),
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.players (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete set null,
+  name text not null check (length(name) between 1 and 40),
+  level int not null default 3 check (level between 1 and 5),
+  is_admin boolean not null default false,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (group_id, user_id)
+);
+create index if not exists players_user_idx on public.players(user_id);
+
+create table if not exists public.matches (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  starts_at timestamptz not null,
+  location text not null default '',
+  fmt int not null default 5 check (fmt in (5, 7, 8)),
+  status text not null default 'sched' check (status in ('sched', 'done')),
+  team_a jsonb not null default '{"c":"#ff5b14","f":"1-2-1","p":[]}',
+  team_b jsonb not null default '{"c":"#2456e8","f":"2-2","p":[]}',
+  vote_deadline timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists matches_group_idx on public.matches(group_id);
+
+create table if not exists public.callups (
+  match_id uuid not null references public.matches(id) on delete cascade,
+  player_id uuid not null references public.players(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'present', 'absent')),
+  responded_at timestamptz,
+  primary key (match_id, player_id)
+);
+
+create table if not exists public.events (
+  id uuid primary key default gen_random_uuid(),
+  match_id uuid not null references public.matches(id) on delete cascade,
+  kind text not null check (kind in ('g', 'c')),
+  player_id uuid not null references public.players(id) on delete cascade,
+  assist_id uuid references public.players(id) on delete set null,
+  card text check (card in ('y', 'r')),
+  minute int not null default 1 check (minute between 0 and 200),
+  created_at timestamptz not null default now()
+);
+create index if not exists events_match_idx on public.events(match_id);
+
+create table if not exists public.votes (
+  match_id uuid not null references public.matches(id) on delete cascade,
+  voter_id uuid not null references public.players(id) on delete cascade,
+  player_id uuid not null references public.players(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (match_id, voter_id)
+);
+
+-- ---------- funzioni di controllo ----------
+create or replace function public.is_member(gid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from players where group_id = gid and user_id = auth.uid() and active);
+$$;
+
+create or replace function public.is_admin(gid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from players where group_id = gid and user_id = auth.uid() and active and is_admin);
+$$;
+
+create or replace function public.match_group(mid uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select group_id from matches where id = mid;
+$$;
+
+-- ---------- permessi (Row Level Security) ----------
+alter table public.groups enable row level security;
+alter table public.players enable row level security;
+alter table public.matches enable row level security;
+alter table public.callups enable row level security;
+alter table public.events enable row level security;
+alter table public.votes enable row level security;
+
+drop policy if exists g_sel on public.groups;
+drop policy if exists g_upd on public.groups;
+drop policy if exists g_del on public.groups;
+create policy g_sel on public.groups for select to authenticated using (is_member(id));
+create policy g_upd on public.groups for update to authenticated using (is_admin(id)) with check (is_admin(id));
+create policy g_del on public.groups for delete to authenticated using (is_admin(id));
+
+drop policy if exists p_sel on public.players;
+drop policy if exists p_ins on public.players;
+drop policy if exists p_upd on public.players;
+drop policy if exists p_del on public.players;
+create policy p_sel on public.players for select to authenticated using (is_member(group_id));
+create policy p_ins on public.players for insert to authenticated with check (is_admin(group_id));
+create policy p_upd on public.players for update to authenticated using (is_admin(group_id)) with check (is_admin(group_id));
+create policy p_del on public.players for delete to authenticated using (is_admin(group_id));
+
+drop policy if exists m_sel on public.matches;
+drop policy if exists m_ins on public.matches;
+drop policy if exists m_upd on public.matches;
+drop policy if exists m_del on public.matches;
+create policy m_sel on public.matches for select to authenticated using (is_member(group_id));
+create policy m_ins on public.matches for insert to authenticated with check (is_admin(group_id));
+create policy m_upd on public.matches for update to authenticated using (is_admin(group_id)) with check (is_admin(group_id));
+create policy m_del on public.matches for delete to authenticated using (is_admin(group_id));
+
+drop policy if exists c_sel on public.callups;
+drop policy if exists c_all on public.callups;
+create policy c_sel on public.callups for select to authenticated using (is_member(match_group(match_id)));
+create policy c_all on public.callups for all to authenticated using (is_admin(match_group(match_id))) with check (is_admin(match_group(match_id)));
+
+drop policy if exists e_sel on public.events;
+drop policy if exists e_all on public.events;
+create policy e_sel on public.events for select to authenticated using (is_member(match_group(match_id)));
+create policy e_all on public.events for all to authenticated using (is_admin(match_group(match_id))) with check (is_admin(match_group(match_id)));
+
+drop policy if exists v_sel on public.votes;
+create policy v_sel on public.votes for select to authenticated using (is_member(match_group(match_id)));
+-- i voti si scrivono solo con la funzione cast_vote
+
+-- ---------- automatismi ----------
+-- nuova partita: convoca tutta la rosa attiva
+create or replace function public.tg_match_callups() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into callups(match_id, player_id)
+  select new.id, p.id from players p where p.group_id = new.group_id and p.active
+  on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists match_callups on public.matches;
+create trigger match_callups after insert on public.matches for each row execute function public.tg_match_callups();
+
+-- nuovo giocatore (o riattivato): convocato alle partite in programma
+create or replace function public.tg_player_callups() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.active then
+    insert into callups(match_id, player_id)
+    select m.id, new.id from matches m where m.group_id = new.group_id and m.status = 'sched'
+    on conflict do nothing;
+  end if;
+  return new;
+end $$;
+drop trigger if exists player_callups on public.players;
+create trigger player_callups after insert or update of active on public.players for each row execute function public.tg_player_callups();
+
+-- ---------- funzioni chiamate dall'app ----------
+create or replace function public.create_group(p_name text, p_descr text, p_color text, p_my_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  if auth.uid() is null then raise exception 'Accesso richiesto'; end if;
+  insert into groups(name, descr, color, created_by) values (trim(p_name), coalesce(trim(p_descr), ''), coalesce(p_color, '#ff5b14'), auth.uid())
+  returning id into gid;
+  insert into players(group_id, user_id, name, is_admin) values (gid, auth.uid(), trim(p_my_name), true);
+  return gid;
+end $$;
+
+create or replace function public.group_preview(p_code text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'id', g.id, 'name', g.name, 'descr', g.descr, 'color', g.color,
+    'member', exists (select 1 from players where group_id = g.id and user_id = auth.uid()),
+    'free', coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name)
+                      from players p where p.group_id = g.id and p.user_id is null and p.active), '[]'::json))
+  from groups g where g.invite_code = p_code;
+$$;
+
+create or replace function public.join_group(p_code text, p_claim uuid, p_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare gid uuid; done int;
+begin
+  if auth.uid() is null then raise exception 'Accesso richiesto'; end if;
+  select id into gid from groups where invite_code = p_code;
+  if gid is null then raise exception 'Invito non valido'; end if;
+  if exists (select 1 from players where group_id = gid and user_id = auth.uid()) then
+    update players set active = true where group_id = gid and user_id = auth.uid();
+    return gid;
+  end if;
+  if p_claim is not null then
+    update players set user_id = auth.uid() where id = p_claim and group_id = gid and user_id is null;
+    get diagnostics done = row_count;
+    if done = 1 then return gid; end if;
+  end if;
+  insert into players(group_id, user_id, name) values (gid, auth.uid(), trim(p_name));
+  return gid;
+end $$;
+
+create or replace function public.set_callup(p_match uuid, p_player uuid, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if m.status <> 'sched' then raise exception 'Convocazioni chiuse'; end if;
+  if p_status not in ('present', 'absent') then raise exception 'Risposta non valida'; end if;
+  if not (is_admin(m.group_id) or exists (select 1 from players where id = p_player and group_id = m.group_id and user_id = auth.uid())) then
+    raise exception 'Non puoi cambiare questa risposta';
+  end if;
+  insert into callups(match_id, player_id, status, responded_at) values (p_match, p_player, p_status, now())
+  on conflict (match_id, player_id) do update set status = excluded.status, responded_at = now();
+  if p_status = 'absent' then
+    update matches set
+      team_a = jsonb_set(team_a, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_a->'p') x where x <> to_jsonb(p_player::text)), '[]')),
+      team_b = jsonb_set(team_b, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_b->'p') x where x <> to_jsonb(p_player::text)), '[]'))
+    where id = p_match;
+  end if;
+end $$;
+
+create or replace function public.cast_vote(p_match uuid, p_player uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches; me uuid; ids jsonb;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or m.status <> 'done' or now() > m.vote_deadline then raise exception 'Votazione chiusa'; end if;
+  select id into me from players where group_id = m.group_id and user_id = auth.uid();
+  ids := (m.team_a->'p') || (m.team_b->'p');
+  if me is null or not ids ? me::text then raise exception 'Vota solo chi ha giocato'; end if;
+  if not ids ? p_player::text then raise exception 'Giocatore non in campo'; end if;
+  if me = p_player then raise exception 'Non puoi votare te stesso'; end if;
+  insert into votes(match_id, voter_id, player_id) values (p_match, me, p_player)
+  on conflict (match_id, voter_id) do update set player_id = excluded.player_id, created_at = now();
+end $$;
+
+create or replace function public.set_my_name(p_name text) returns void
+language sql security definer set search_path = public as $$
+  update players set name = trim(p_name) where user_id = auth.uid() and length(trim(p_name)) between 1 and 40;
+$$;
+
+create or replace function public.leave_group(p_group uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if is_admin(p_group) and not exists (select 1 from players where group_id = p_group and is_admin and active and user_id <> auth.uid()) then
+    raise exception 'Prima nomina un altro admin';
+  end if;
+  update players set active = false, is_admin = false where group_id = p_group and user_id = auth.uid();
+end $$;
+
+revoke all on function public.create_group, public.group_preview, public.join_group, public.set_callup,
+  public.cast_vote, public.set_my_name, public.leave_group from public, anon;
+grant execute on function public.create_group, public.group_preview, public.join_group, public.set_callup,
+  public.cast_vote, public.set_my_name, public.leave_group to authenticated;
+
+-- ---------- aggiornamenti in tempo reale ----------
+do $$
+declare t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['groups','players','matches','callups','events','votes'] loop
+      if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
+  end if;
+end $$;
