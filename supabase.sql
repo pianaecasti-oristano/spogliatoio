@@ -305,3 +305,30 @@ grant execute on function public.set_skills to authenticated;
 -- ---------- aggiornamento: autogol (dicembre 2026) ----------
 -- autogol: player_id è chi l'ha fatto, il punto va alla squadra avversaria
 alter table public.events add column if not exists own boolean not null default false;
+
+-- ---------- aggiornamento: password provvisoria data dall'admin (dicembre 2026) ----------
+-- L'admin genera una password provvisoria per un giocatore del suo gruppo che l'ha dimenticata.
+-- Il giocatore entra con quella e l'app gli chiede subito di sceglierne una nuova.
+create or replace function public.admin_temp_password(p_player uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare pr players; abc text := 'abcdefghjkmnpqrstuvwxyz23456789'; pw text := ''; b bytea; i int;
+begin
+  select * into pr from players where id = p_player;
+  if pr.id is null then raise exception 'Giocatore non trovato'; end if;
+  if not is_admin(pr.group_id) then raise exception 'Solo l''admin del gruppo può farlo'; end if;
+  if pr.user_id is null then raise exception 'Questo giocatore non ha un account'; end if;
+  if not pr.active then raise exception 'Il giocatore non è nella rosa'; end if;
+  if pr.user_id = auth.uid() then raise exception 'La tua password la cambi dal Profilo'; end if;
+  if exists (select 1 from players where user_id = pr.user_id and active and is_admin) then
+    raise exception 'Non si può fare per un altro admin'; end if;
+  b := extensions.gen_random_bytes(8);
+  for i in 0..7 loop pw := pw || substr(abc, 1 + get_byte(b, i) % length(abc), 1); end loop;
+  update auth.users set encrypted_password = extensions.crypt(pw, extensions.gen_salt('bf')),
+    raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || '{"must_change": true}'::jsonb,
+    updated_at = now()
+  where id = pr.user_id;
+  delete from auth.sessions where user_id = pr.user_id;
+  return pw;
+end $$;
+revoke all on function public.admin_temp_password from public, anon;
+grant execute on function public.admin_temp_password to authenticated;
