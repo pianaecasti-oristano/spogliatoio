@@ -294,7 +294,7 @@ begin
   if pr.id is null then raise exception 'Giocatore non trovato'; end if;
   if not (pr.user_id = auth.uid() or is_admin(pr.group_id)) then raise exception 'Puoi cambiare solo le tue capacità'; end if;
   foreach k in array array['vel','tir','pas','dri','dif','fis'] loop
-    if jsonb_typeof(p_skills->k) <> 'number' or (p_skills->>k)::int not between 1 and 10 then raise exception 'Valori da 1 a 10'; end if;
+    if coalesce(jsonb_typeof(p_skills->k), '') <> 'number' or (p_skills->>k)::numeric not between 1 and 10 then raise exception 'Valori da 1 a 10'; end if;
   end loop;
   update players set skills = jsonb_build_object('vel', (p_skills->>'vel')::int, 'tir', (p_skills->>'tir')::int, 'pas', (p_skills->>'pas')::int,
     'dri', (p_skills->>'dri')::int, 'dif', (p_skills->>'dif')::int, 'fis', (p_skills->>'fis')::int) where id = p_player;
