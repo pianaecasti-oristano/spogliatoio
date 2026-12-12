@@ -481,3 +481,17 @@ select distinct m.group_id, trim(m.location) from public.matches m
 where trim(m.location) <> '' and not exists (select 1 from public.fields f where f.group_id = m.group_id and lower(f.name) = lower(trim(m.location)));
 update public.matches m set field_id = f.id from public.fields f
 where m.field_id is null and f.group_id = m.group_id and lower(f.name) = lower(trim(m.location));
+
+-- ---------- aggiornamento: giocatore infortunato (dicembre 2026) ----------
+alter table public.players add column if not exists injured boolean not null default false;
+create or replace function public.set_injured(p_player uuid, p_val boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare pr players;
+begin
+  select * into pr from players where id = p_player;
+  if pr.id is null then raise exception 'Giocatore non trovato'; end if;
+  if not (pr.user_id = auth.uid() or is_admin(pr.group_id)) then raise exception 'Puoi cambiarlo solo per te'; end if;
+  update players set injured = coalesce(p_val, false) where id = p_player;
+end $$;
+revoke all on function public.set_injured from public, anon;
+grant execute on function public.set_injured to authenticated;

@@ -265,3 +265,4 @@ button.pill.sv{cursor:pointer;font-family:inherit;color:inherit}
 .wabtn.mapb{background:#fff;color:#14161b;text-decoration:none}
 .nav a{font-size:12px}
 textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:10px 12px;resize:vertical}
+.inj{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:#d6223a;color:#fff;font-size:13px;font-weight:800;line-height:1;vertical-align:2px;margin-left:4px}

@@ -31,6 +31,7 @@ let authMode = 'in', authErr = '', joinInfo = null, joinCode = null, busy = fals
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pl = id => P.find(p => p.id === id) || {id, n:'?', r:3, pos:'J'};
 const nm = id => esc(pl(id).n);
+const injB = id => pl(id)?.inj ? ' <span class="inj" title="Infortunato" role="img" aria-label="infortunato">✚</span>' : '';
 const ini = id => esc(pl(id).n.slice(0, 2).toUpperCase());
 const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const avc = id => AVC[hash(id) % AVC.length];
@@ -119,7 +120,7 @@ async function reload() {
   const [gr, pr, mr, cr, er, vr, fr] = r.map(x => x.data);
   F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
-  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
+  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
@@ -273,7 +274,7 @@ function vPlayers() {
   gHead(g, 'Giocatori', `${g.pl.length} in rosa${g.d ? ' · ' + esc(g.d) : ''}`);
   return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
       const x = pl(p), s = stats(p, g.id);
-      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
+      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${injB(p)}${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
         <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
@@ -318,7 +319,7 @@ function pCard(x, can) {
   const sk = x.sk, o = ovr(sk), c = grp(x.g)?.c || '#ff5b14';
   return `<div class="pcard" style="--pc:${c}">
     <div class="pc-top"><div class="pc-o"><b>${o ?? '?'}</b><span>${x.pos === 'J' ? 'JOLLY' : posName(x.pos).toUpperCase()}</span></div>
-      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}</b></div></div>
+      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}${injB(x.id)}</b></div></div>
     <div class="pc-sk">${SK.map(([k, , ab]) => `<div><b>${sk ? sk[k] : '–'}</b><span>${ab}</span><i><em style="width:${sk ? sk[k] * 10 : 0}%"></em></i></div>`).join('')}</div>
     ${can ? `<button class="btn" data-act="skills" data-p="${x.id}">${sk ? 'Aggiorna le capacità' : 'Imposta le tue capacità'}</button>`
       : sk ? '' : '<p class="small" style="opacity:.75;text-align:center">Capacità non ancora impostate.</p>'}
@@ -328,7 +329,7 @@ function vPlayer(id) {
   const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
   const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
   hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px">${av(id, 'lg')}<div><div class="kick" style="margin:0">${esc(g?.n)}</div><h1>${nm(id)}</h1>
-    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}</p></div></div></div>`);
+    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}${x.inj ? ' · <b style="color:#ff6b7f">infortunato</b>' : ''}</p></div></div></div>`);
   const ms = M.filter(m => m.g === x.g && m.st === 'done' && sideOf(m, id)).sort((a, b) => b.dt - a.dt);
   const gpm = s.pr ? (s.g / s.pr).toFixed(2).replace('.', ',') : '0';
   // serie di risultati
@@ -348,7 +349,8 @@ function vPlayer(id) {
         <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
-    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
+    ${(me || adm) && x.act ? `<button class="btn ghost ${x.inj ? '' : 'danger-t'}" style="margin-top:22px;width:100%" data-act="inj" data-p="${id}">${x.inj ? (me ? '✓ Sono guarito, togli infortunato' : '✓ Guarito, togli infortunato') : (me ? '✚ Sono infortunato' : '✚ Segna come infortunato')}</button>` : ''}
+    ${adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
       ${x.uid && x.uid !== user.id && x.act && !x.adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="tpw0" data-p="${id}">Password provvisoria</button>` : ''}
       ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}
     ${me ? vNotif() : ''}`;
@@ -499,7 +501,7 @@ function tConv(m) {
   const c = counts(m), lock = m.st === 'done', adm = isAdm(m.g), me = meIn(m.g);
   const row = p => {
     const v = m.cu[p], ed = !lock && (adm || p === me);
-    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
+    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${injB(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
       <div class="seg" role="group" aria-label="Risposta di ${nm(p)}">
         <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
         <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
@@ -1052,6 +1054,10 @@ document.addEventListener('click', async e => {
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
+  else if (a === 'inj') {
+    const p = pl(b.dataset.p), val = !p.inj; p.inj = val; render();
+    if (!await db(sb.rpc('set_injured', {p_player: p.id, p_val: val}), val ? `${p.n} segnato come infortunato` : `${p.n} di nuovo disponibile`)) { p.inj = !val; render(); }
+  }
   else if (a === 'newf') fieldForm(null, b.dataset.g);
   else if (a === 'editf') { const f = fd(b.dataset.f); fieldForm(f, f.g); }
   else if (a === 'svt') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
