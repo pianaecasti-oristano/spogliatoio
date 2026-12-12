@@ -20,6 +20,12 @@ let sb = null, user = null, loaded = false, dirty = false;
 let P = [], G = [], M = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
 let recovering = false, authInfo = '';
+// notifiche push
+const VAPID = 'BG1VOzO1auSTkLgnJmoYYL_0FnYS3-XCu5m7gXVQ5XQ6pXDJhgsHVGxaEDCucwfgTRx4dMpujLFOeSrGZJYoGK4';
+const NOTI = [['conv','Nuova partita','quando l\'admin crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
+  ['full','Partita al completo','quando si arriva al numero giusto di giocatori'],['drop','Qualcuno non c\'è più','quando un confermato disdice'],
+  ['live','Diretta','calcio d\'inizio, gol, assist, autogol e punteggio'],['mvp','Fine partita e voto MVP','risultato finale e invito a votare']];
+let npref = {}, pushOn = null, pushBusy = false;
 let authMode = 'in', authErr = '', joinInfo = null, joinCode = null, busy = false, installEvt = null;
 
 /* ---------- helper ---------- */
@@ -112,6 +118,7 @@ async function reload() {
   const bad = r.find(x => x.error);
   if (bad) { toast(errMsg(bad.error)); return; }
   const [gr, pr, mr, cr, er, vr] = r.map(x => x.data);
+  sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
   P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
@@ -126,7 +133,7 @@ async function reload() {
     else m.cards.push({id:e.id, p:e.player_id, k:e.card, m:e.minute});
   });
   vr.forEach(v => { if (byId[v.match_id]) byId[v.match_id].votes[v.voter_id] = v.player_id; });
-  loaded = true;
+  loaded = true; if (pushOn === null) checkPush();
   safeRender();
 }
 // non ridisegnare mentre l'utente scrive o trascina
@@ -340,7 +347,8 @@ function vPlayer(id) {
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
     ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
       ${x.uid && x.uid !== user.id && x.act && !x.adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="tpw0" data-p="${id}">Password provvisoria</button>` : ''}
-      ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}`;
+      ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}
+    ${me ? vNotif() : ''}`;
 }
 
 function vMatch(id) {
@@ -565,6 +573,47 @@ function tMvp(m) {
   return h;
 }
 
+/* ---------- notifiche push ---------- */
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function checkPush() {
+  if (!pushOk() || !navigator.serviceWorker.controller && location.protocol !== 'https:') { pushOn = false; return; }
+  navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => { const v = !!s && Notification.permission === 'granted'; if (v !== pushOn) { pushOn = v; safeRender(); } }).catch(() => {});
+}
+const b64u = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushEnable() {
+  pushBusy = true; safeRender();
+  try {
+    if (await Notification.requestPermission() !== 'granted') { toast('Permesso negato: le notifiche restano spente'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(VAPID)});
+    const j = sub.toJSON();
+    await sb.from('push_subs').delete().eq('endpoint', j.endpoint);
+    const {error} = await sb.from('push_subs').insert({endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth});
+    if (error) { toast(errMsg(error)); return; }
+    pushOn = true; toast('Notifiche attive su questo telefono');
+  } catch (e) { toast('Non sono riuscito ad attivarle: ' + (e.message || e)); }
+  finally { pushBusy = false; safeRender(); }
+}
+async function pushDisable(quiet) {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+  } catch {}
+  pushOn = false; if (!quiet) { toast('Notifiche spente su questo telefono'); safeRender(); }
+}
+function vNotif() {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  let h;
+  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
+    : '<p class="small">Questo browser non supporta le notifiche. Prova con Chrome.</p>';
+  else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Spogliatoio. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
+  else if (pushOn === null) h = '<p class="small mut">Controllo…</p>';
+  else if (!pushOn) h = `<p class="small mut" style="margin-bottom:10px">Convocazioni, promemoria, chi disdice e la diretta dei gol anche quando non sei al campo.</p><button class="btn" style="width:100%" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva le notifiche'}</button>`;
+  else h = `<div class="ntogs">${NOTI.map(([k, n, d]) => `<button type="button" class="ntog ${npref[k] === false ? '' : 'on'}" data-act="npref" data-k="${k}" aria-pressed="${npref[k] !== false}"><span><b>${n}</b><br><span class="small mut">${d}</span></span><span class="swt"></span></button>`).join('')}</div>
+    <button class="btn ghost" style="width:100%;margin-top:12px" data-act="pushoff">Spegni le notifiche su questo telefono</button>`;
+  return `<h2>Notifiche</h2><div class="card">${h}</div>`;
+}
+
 function vProfile() {
   const mine = G.map(g => meIn(g.id)).filter(Boolean);
   const s = mine.reduce((acc, pid) => { const x = stats(pid); for (const k in acc) acc[k] += x[k]; return acc; }, {pr:0, g:0, a:0, mvp:0, w:0, d:0, l:0});
@@ -588,6 +637,7 @@ function vProfile() {
       : '<p class="small">Dal menu del browser (i tre puntini) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'}</div>`}
     ${mine.length ? `<h2>Il tuo ruolo preferito</h2><div class="card"><div class="lvsel pos" role="group" aria-label="Ruolo preferito">${POS.map(([k, n]) => `<button type="button" class="${k === myPos ? 'on' : ''}" data-act="mypos" data-v="${k}">${n}</button>`).join('')}</div>
       <p class="small mut" style="margin-top:8px">Serve all'admin per fare le squadre: con due portieri presenti, il bilanciamento ne mette uno per parte.</p></div>` : ''}
+    ${vNotif()}
     <h2>Account</h2><div class="card"><form id="namef" class="row" style="flex-wrap:nowrap"><input id="mn" value="${esc(myName())}" maxlength="40" aria-label="Il tuo nome" required><button class="btn">Salva nome</button></form>
     <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
@@ -840,7 +890,14 @@ document.addEventListener('click', async e => {
     else { try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { toast('Copia il link qui sopra'); } }
   }
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
-  else if (a === 'logout') { await sb.auth.signOut(); }
+  else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
+  else if (a === 'pushon') pushEnable();
+  else if (a === 'pushoff') pushDisable();
+  else if (a === 'npref') {
+    const k = b.dataset.k; npref = {...npref, [k]: npref[k] === false}; render();
+    const {error} = await sb.from('notify_prefs').upsert({user_id: user.id, prefs: npref});
+    if (error) toast(errMsg(error));
+  }
   else if (a === 'leave') {
     const g = grp(b.dataset.g);
     modal(`<h3 style="font-size:26px">Uscire da ${esc(g.n)}?</h3><p class="small mut" style="margin-top:6px">Le tue statistiche restano nel gruppo. Per rientrare ti serve di nuovo il link d'invito.</p>

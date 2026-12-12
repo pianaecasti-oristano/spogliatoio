@@ -332,3 +332,98 @@ begin
 end $$;
 revoke all on function public.admin_temp_password from public, anon;
 grant execute on function public.admin_temp_password to authenticated;
+
+-- ---------- aggiornamento: notifiche push (dicembre 2026) ----------
+-- Servono le estensioni pg_net e pg_cron, la funzione "push" (supabase/functions/push) e due segreti nel Vault:
+--   push_url = https://<ref>.supabase.co/functions/v1/push    push_key = una stringa a caso, uguale al segreto PUSH_KEY della funzione
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+
+-- i telefoni su cui un utente ha attivato le notifiche
+create table if not exists public.push_subs (
+  endpoint text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subs_user_idx on public.push_subs(user_id);
+alter table public.push_subs enable row level security;
+drop policy if exists push_subs_own on public.push_subs;
+create policy push_subs_own on public.push_subs for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- quali notifiche vuole ricevere (chiave assente = attiva): conv, rem, full, drop, live, mvp
+create table if not exists public.notify_prefs (
+  user_id uuid primary key references auth.users(id) on delete cascade default auth.uid(),
+  prefs jsonb not null default '{}'
+);
+alter table public.notify_prefs enable row level security;
+drop policy if exists notify_prefs_own on public.notify_prefs;
+create policy notify_prefs_own on public.notify_prefs for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+alter table public.matches add column if not exists reminded_at timestamptz;
+
+-- manda un avviso alla funzione "push", che sceglie a chi spedirlo
+create or replace function public.push_send(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare u text; k text;
+begin
+  select decrypted_secret into u from vault.decrypted_secrets where name = 'push_url';
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
+  if u is null or k is null then return; end if;
+  perform net.http_post(url := u, body := p || jsonb_build_object('by', auth.uid()),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k), timeout_milliseconds := 10000);
+exception when others then null; -- una notifica persa non deve mai bloccare l'app
+end $$;
+revoke all on function public.push_send from public, anon, authenticated;
+
+create or replace function public.tg_push_match() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then perform push_send(jsonb_build_object('t', 'conv', 'm', new.id));
+  elsif old.status = 'sched' and new.status = 'done' then perform push_send(jsonb_build_object('t', 'end', 'm', new.id));
+  elsif old.clock_start is null and new.clock_start is not null and new.clock_acc = 0 then perform push_send(jsonb_build_object('t', 'kick', 'm', new.id));
+  end if;
+  return null;
+end $$;
+drop trigger if exists push_match on public.matches;
+create trigger push_match after insert or update of status, clock_start on public.matches for each row execute function public.tg_push_match();
+
+create or replace function public.tg_push_callup() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare was text := case when tg_op = 'UPDATE' then old.status else 'pending' end; n int; mx int;
+begin
+  if new.status = was then return null; end if;
+  if was = 'present' and new.status = 'absent' then
+    perform push_send(jsonb_build_object('t', 'drop', 'm', new.match_id, 'p', new.player_id));
+  elsif new.status = 'present' then
+    select count(*) into n from callups where match_id = new.match_id and status = 'present';
+    select fmt * 2 into mx from matches where id = new.match_id and status = 'sched';
+    if n = mx then perform push_send(jsonb_build_object('t', 'full', 'm', new.match_id)); end if;
+  end if;
+  return null;
+end $$;
+drop trigger if exists push_callup on public.callups;
+create trigger push_callup after insert or update of status on public.callups for each row execute function public.tg_push_callup();
+
+create or replace function public.tg_push_event() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind = 'g' then perform push_send(jsonb_build_object('t', 'goal', 'm', new.match_id, 'e', new.id)); end if;
+  return null;
+end $$;
+drop trigger if exists push_event on public.events;
+create trigger push_event after insert on public.events for each row execute function public.tg_push_event();
+
+-- promemoria: circa 3 ore prima della partita
+create or replace function public.push_reminders() returns void
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in update matches set reminded_at = now()
+    where status = 'sched' and reminded_at is null and starts_at between now() and now() + interval '3 hours' returning id loop
+    perform push_send(jsonb_build_object('t', 'rem', 'm', r.id));
+  end loop;
+end $$;
+revoke all on function public.push_reminders from public, anon, authenticated;
+select cron.schedule('spogliatoio-promemoria', '*/10 * * * *', 'select public.push_reminders()');

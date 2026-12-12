@@ -233,3 +233,11 @@ button.grp{font:inherit;color:inherit;cursor:pointer}
 .ok{color:#169c5a;font-size:14px;font-weight:600}
 .danger-t{color:#d6223a!important}
 .tpw{margin:14px 0;padding:14px;border:2px dashed var(--acc);border-radius:12px;text-align:center;font:800 32px 'Barlow Condensed',sans-serif;letter-spacing:3px;user-select:all}
+.ntogs{display:grid;gap:2px}
+.ntog{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 0;color:inherit;font:inherit;cursor:pointer}
+.ntog:last-child{border-bottom:0}
+.ntog>span:first-child{flex:1}
+.swt{flex:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;transition:background .15s}
+.swt::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .15s}
+.ntog.on .swt{background:var(--acc)}
+.ntog.on .swt::after{transform:translateX(18px)}
