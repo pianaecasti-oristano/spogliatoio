@@ -242,3 +242,8 @@ button.grp{font:inherit;color:inherit;cursor:pointer}
 .ntog.on .swt{background:var(--acc)}
 .ntog.on .swt::after{transform:translateX(18px)}
 .nask{margin:14px 0;border-left:4px solid var(--acc)}
+.wabtn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;background:#25d366;color:#0b2e17;border:0;border-radius:999px;padding:7px 14px;font:700 14px 'Barlow',sans-serif;cursor:pointer}
+.wams{display:grid;gap:10px;margin-top:12px;max-height:60vh;overflow:auto}
+.wam{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.wam .btn{justify-self:start;background:#25d366;color:#0b2e17}
+.wap{white-space:pre-wrap;font-size:13px;color:var(--mut);background:var(--soft);border-radius:8px;padding:8px 10px;max-height:120px;overflow:auto}

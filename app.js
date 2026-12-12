@@ -350,12 +350,44 @@ function vPlayer(id) {
     ${me ? vNotif() : ''}`;
 }
 
+/* ---------- messaggi WhatsApp pronti (l'app li scrive, tu premi invio) ---------- */
+const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','#d6223a':'🔴','#ffc61a':'🟡','#169c5a':'🟢','#7b3fe4':'🟣'};
+const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
+function waMsgs(m) {
+  const g = grp(m.g), url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2, c = counts(m);
+  const when = `${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))} alle ${hm(m.dt)}`;
+  const today = new Date(m.dt).toDateString() === new Date().toDateString();
+  const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
+  const out = [];
+  if (m.st !== 'done') {
+    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
+    const y = who('present'), w = who('pending');
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? `\nMancano ${need - y.length} giocatori.` : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
+    if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 Ci ${need - c.y === 1 ? 'manca *1 giocatore*' : `mancano *${need - c.y} giocatori*`} per ${when.charAt(0).toLowerCase() + when.slice(1)} a ${m.loc}. Chi viene?\n👉 ${url}`]);
+  }
+  if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*: ${m[t].p.map(p => pl(p).n).join(', ') || '—'}`).join('\n')}\n👉 ${url}`]);
+  if (m.st === 'done') {
+    const sc = score(m), gl = {};
+    m.goals.filter(q => !q.o).forEach(q => gl[q.p] = (gl[q.p] || 0) + 1);
+    const mk = Object.entries(gl).sort((a, b) => b[1] - a[1]).map(([p, n]) => pl(p).n + (n > 1 ? ' ' + n : '')).join(', ');
+    const mv = mvp(m);
+    out.unshift(['Risultato', `🏁 *Finale ${day(m.dt)}*\n${EMO[m.A.c] || ''} ${colName(m.A.c)} ${sc.a}–${sc.b} ${colName(m.B.c)} ${EMO[m.B.c] || ''}${mk ? `\n⚽ ${mk}` : ''}${mv ? `\n🏆 MVP: ${pl(mv).n}` : m.vd && Date.now() < m.vd ? `\n🗳️ Votate l'MVP entro ${fmtD(m.vd, {weekday:'short', day:'numeric'})} alle ${hm(m.vd)}` : ''}\n👉 ${url}`]);
+  }
+  return out;
+}
+function waModal(m, intro) {
+  modal(`<h3 style="font-size:26px">Avvisa su WhatsApp</h3><p class="small mut" style="margin-top:4px">${intro || 'Scegli il messaggio: si apre WhatsApp già scritto, tu scegli il gruppo o la persona e premi invio.'}</p>
+    <div class="wams">${waMsgs(m).map(([t, x]) => `<div class="wam"><b>${t}</b><div class="wap">${esc(x)}</div><a class="btn sm" target="_blank" rel="noopener" href="${waUrl(x)}">Manda</a></div>`).join('')}</div>
+    <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
+}
+
 function vMatch(id) {
   const m = mt(id); if (!m) return loaded ? vMatches() : '';
   const g = grp(m.g), tabs = [['conv','Convocazioni'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','Voto MVP']];
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
   hd(`<div class="hero" style="padding-bottom:14px"><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1>
     <p>${esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
+    <button class="wabtn" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg> Avvisa su WhatsApp</button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
   return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
@@ -912,6 +944,7 @@ document.addEventListener('click', async e => {
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
+  else if (a === 'wa') waModal(mt(b.dataset.m));
   else if (a === 'nlater') { localStorage.setItem('nask', Date.now()); render(); }
   else if (a === 'pushoff') pushDisable();
   else if (a === 'npref') {
@@ -1064,7 +1097,7 @@ document.addEventListener('submit', async e => {
     const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), location: v('nl').trim(), fmt,
       team_a: {c: '#ff5b14', f: MOD[fmt][0], p: []}, team_b: {c: '#2456e8', f: MOD[fmt][1], p: []}}).select().single());
     closeModal();
-    if (r) { await reload(); location.hash = 'm-' + r.id; toast('Partita creata, convocazioni inviate'); }
+    if (r) { await reload(); location.hash = 'm-' + r.id; const nm2 = mt(r.id); if (nm2) setTimeout(() => waModal(nm2, 'Partita creata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.'), 300); }
   } else if (f.id === 'emf') {
     const m = mt(f.dataset.m);
     closeModal();
