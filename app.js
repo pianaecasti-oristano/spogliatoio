@@ -54,6 +54,8 @@ const defTab = m => m.st === 'done' ? 'tab' : m.cs ? 'live' : 'conv';
 const pct = s => s.pr ? Math.round(s.w / s.pr * 100) : 0;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
+// giocatori in ordine di presenze (partite concluse giocate), poi per nome
+const byPres = (ids, gid) => { const pr = Object.fromEntries(ids.map(p => [p, stats(p, gid).pr])); return ids.slice().sort((a, b) => pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n)); };
 function stats(pid, gid) {
   const s = {pr:0, g:0, a:0, mvp:0, w:0, d:0, l:0};
   if (!pid) return s;
@@ -226,7 +228,7 @@ function vGroup(id) {
     <div class="card"><table class="rk"><thead><tr><th>Giocatore</th><th>Gol</th><th>Ass.</th><th>MVP</th><th>Pres.</th><th title="Vittorie, pareggi, sconfitte">V-P-S</th><th>% V</th></tr></thead><tbody>
     ${rk.map((r, i) => `<tr><td><span class="row" style="flex-wrap:nowrap;gap:8px"><span class="mut small" style="width:16px">${i + 1}</span>${nm(r.p)}${r.p === me ? ' <span class="pill">tu</span>' : ''}</span></td><td>${rks === 'g' ? `<b>${r.g}</b>` : r.g}</td><td>${r.a}</td><td>${r.mvp}</td><td>${r.pr}</td><td class="mut">${r.w}-${r.d}-${r.l}</td><td>${rks === 'w' ? `<b>${pct(r)}%</b>` : pct(r) + '%'}</td></tr>`).join('')}
     </tbody></table></div>
-    <h2>Rosa · ${g.pl.length}</h2><div class="card"><div class="chips">${g.pl.map(p => {
+    <h2>Rosa · ${g.pl.length}</h2>${rk.some(r => r.pr) ? '<p class="small mut" style="margin:-4px 0 8px">In ordine di presenze: chi ha giocato di più è in cima.</p>' : ''}<div class="card"><div class="chips">${byPres(g.pl, id).map(p => {
       const x = pl(p);
       return `<${adm ? `button data-act="editp" data-p="${p}"` : 'span'} class="chip ${adm ? 'btnlike' : ''}">${av(p)}${nm(p)}${x.pos !== 'J' ? `<span class="ps" title="${posName(x.pos)}">${x.pos}</span>` : ''}${x.adm ? '<span class="tag">admin</span>' : ''}${!x.uid ? '<span class="tag" title="Non ha ancora aperto il link d\'invito">senza account</span>' : ''}</${adm ? 'button' : 'span'}>`;
     }).join('')}</div>
@@ -255,7 +257,8 @@ function tConv(m) {
         <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
         <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
   };
-  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || ['present','pending','absent'].indexOf(m.cu[a]) - ['present','pending','absent'].indexOf(m.cu[b]) || pl(a).n.localeCompare(pl(b).n));
+  const pr = Object.fromEntries(Object.keys(m.cu).map(p => [p, stats(p, m.g).pr]));
+  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || ['present','pending','absent'].indexOf(m.cu[a]) - ['present','pending','absent'].indexOf(m.cu[b]) || pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n));
   const need = m.fmt * 2;
   return `<h2>Chi c'è</h2><div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.n} assenti · ${c.w} in attesa</span></div>
@@ -274,7 +277,7 @@ function chip(p, drag) {
 
 function tSq(m) {
   const pres = Object.keys(m.cu).filter(p => m.cu[p] === 'present');
-  const free = pres.filter(p => !sideOf(m, p));
+  const free = byPres(pres.filter(p => !sideOf(m, p)), m.g);
   const ed = isAdm(m.g) && m.st !== 'done';
   const f = t => m[t].p.reduce((s, p) => s + pl(p).r, 0);
   const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed ? 'tap' : ''}" data-zone="${k}">
