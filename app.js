@@ -229,7 +229,7 @@ function vMatches() {
   const adm = isAdm(g.id), ms = M.filter(m => m.g === g.id).sort((a, b) => a.dt - b.dt);
   const up = ms.filter(m => m.st === 'sched'), nx = up.find(m => m.dt > Date.now() - 6 * H) || up[0];
   gHead(g, nx ? 'La prossima partita' : 'Partite');
-  let h = '';
+  let h = nAsk();
   if (nx) {
     const me = meIn(nx.g), r = nx.cu[me], c = counts(nx);
     h += `<section class="next">
@@ -605,6 +605,22 @@ async function pushDisable(quiet) {
   } catch {}
   pushOn = false; if (!quiet) { toast('Notifiche spente su questo telefono'); safeRender(); }
 }
+// avviso in cima a Partite finché le notifiche non sono attive (con "Più tardi" sparisce per 3 giorni)
+function nAsk() {
+  if (Date.now() - (+localStorage.getItem('nask') || 0) < 3 * DAY) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  let t, a;
+  if (pushOk()) {
+    if (pushOn !== false || Notification.permission === 'denied') return '';
+    t = 'Ricevi convocazioni, promemoria, chi disdice e i gol in diretta anche quando non sei al campo.';
+    a = `<button class="btn sm" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva'}</button>`;
+  } else if (ios && !standalone()) {
+    t = 'Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b> (il quadrato con la freccia), poi <b>Aggiungi a schermata Home</b>. Apri l\'app da lì e attivale.';
+    a = '';
+  } else return '';
+  return `<div class="card nask"><b>Attiva le notifiche</b><p class="small" style="margin:4px 0 10px">${t}</p><div class="row">${a}<button class="btn sm ghost" data-act="nlater">Più tardi</button></div></div>`;
+}
+
 function vNotif() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   let h;
@@ -896,6 +912,7 @@ document.addEventListener('click', async e => {
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
+  else if (a === 'nlater') { localStorage.setItem('nask', Date.now()); render(); }
   else if (a === 'pushoff') pushDisable();
   else if (a === 'npref') {
     const k = b.dataset.k; npref = {...npref, [k]: npref[k] === false}; render();
