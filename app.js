@@ -10,6 +10,9 @@ const MOD = {5:['2-2','1-2-1','3-1','2-1-1'], 7:['3-2-1','2-3-1','3-1-2','2-2-2'
 const POS = [['P','Portiere'],['D','Difensore'],['C','Centrocampista'],['A','Attaccante'],['J','Jolly']];
 const posName = k => (POS.find(x => x[0] === k) || POS[4])[1];
 const KEEP = [0, 4, 5, 6, 8, 10];
+// capacità della carta giocatore: ognuno si valuta da 1 a 10
+const SK = [['vel','Velocità','VEL'],['tir','Tiro','TIR'],['pas','Passaggio','PAS'],['dri','Dribbling','DRI'],['dif','Difesa','DIF'],['fis','Fisico','FIS']];
+const ovr = sk => sk ? Math.round(SK.reduce((t, [k]) => t + (sk[k] || 5), 0) / SK.length * 10) : null;
 const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174d','#4d7c0f'];
 
 /* ---------- stato ---------- */
@@ -104,7 +107,7 @@ async function reload() {
   const bad = r.find(x => x.error);
   if (bad) { toast(errMsg(bad.error)); return; }
   const [gr, pr, mr, cr, er, vr] = r.map(x => x.data);
-  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
+  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fmt:m.fmt, st:m.status,
@@ -235,7 +238,7 @@ function vPlayers() {
   gHead(g, 'Giocatori', `${g.pl.length} in rosa${g.d ? ' · ' + esc(g.d) : ''}`);
   return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
       const x = pl(p), s = stats(p, g.id);
-      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${p === me ? ' <span class="pill">tu</span>' : ''}<br>
+      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
         <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
@@ -276,6 +279,16 @@ function vStats() {
 }
 
 /* ---------- Scheda del singolo giocatore ---------- */
+function pCard(x, can) {
+  const sk = x.sk, o = ovr(sk), c = grp(x.g)?.c || '#ff5b14';
+  return `<div class="pcard" style="--pc:${c}">
+    <div class="pc-top"><div class="pc-o"><b>${o ?? '?'}</b><span>${x.pos === 'J' ? 'JOLLY' : posName(x.pos).toUpperCase()}</span></div>
+      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}</b></div></div>
+    <div class="pc-sk">${SK.map(([k, , ab]) => `<div><b>${sk ? sk[k] : '–'}</b><span>${ab}</span><i><em style="width:${sk ? sk[k] * 10 : 0}%"></em></i></div>`).join('')}</div>
+    ${can ? `<button class="btn" data-act="skills" data-p="${x.id}">${sk ? 'Aggiorna le capacità' : 'Imposta le tue capacità'}</button>`
+      : sk ? '' : '<p class="small" style="opacity:.75;text-align:center">Capacità non ancora impostate.</p>'}
+  </div>`;
+}
 function vPlayer(id) {
   const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
   const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
@@ -286,7 +299,7 @@ function vPlayer(id) {
   // serie di risultati
   const res = m => { const sd = sideOf(m, id), sc = score(m), a = sd === 'A' ? sc.a : sc.b, b = sd === 'A' ? sc.b : sc.a; return a > b ? 'V' : a < b ? 'S' : 'P'; };
   const form = ms.slice(0, 5).map(res);
-  return `<div class="kpis" style="margin-top:18px">
+  return `${pCard(x, me || (adm && !x.uid))}<div class="kpis" style="margin-top:10px">
       <div class="kpi"><b>${s.pr}</b><span>Presenze</span></div><div class="kpi a"><b>${s.g}</b><span>Gol</span></div>
       <div class="kpi"><b>${s.a}</b><span>Assist</span></div><div class="kpi"><b style="color:var(--gold)">${s.mvp}</b><span>MVP</span></div></div>
     <div class="kpis" style="margin-top:8px">
@@ -670,6 +683,13 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'evk') { evk = b.dataset.k; render(); }
   else if (a === 'rks') { rks = b.dataset.v; render(); }
+  else if (a === 'skills') {
+    const x = pl(b.dataset.p), sk = x.sk || {};
+    modal(`<h3 style="font-size:26px">Le capacità di ${esc(x.n)}</h3><p class="small mut" style="margin-top:4px">Da 1 a 10, con onestà: la valutazione complessiva è la media.</p>
+      <form id="skf" data-p="${x.id}">${SK.map(([k, l]) => `<div class="skr"><label for="sk-${k}">${l}</label><input type="range" id="sk-${k}" min="1" max="10" step="1" value="${sk[k] || 5}"><output id="so-${k}">${sk[k] || 5}</output></div>`).join('')}
+      <p class="ovrl">Valutazione: <b id="sko">${ovr(Object.fromEntries(SK.map(([k]) => [k, sk[k] || 5])))}</b></p>
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
   else if (a === 'gsw') {
     modal(`<h3 style="font-size:26px">Cambia gruppo</h3><div class="stack" style="margin-top:12px">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}" style="background:var(--soft)"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
       <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : ''}</button>`).join('')}</div>
@@ -888,6 +908,10 @@ document.addEventListener('submit', async e => {
     if (!adm.disabled) upd.is_admin = adm.checked;
     closeModal();
     if (await db(sb.from('players').update(upd).eq('id', f.dataset.p), 'Giocatore aggiornato')) await reload();
+  } else if (f.id === 'skf') {
+    const sk = Object.fromEntries(SK.map(([k]) => [k, +v('sk-' + k)])), x = pl(f.dataset.p);
+    closeModal(); x.sk = sk; render();
+    if (await db(sb.rpc('set_skills', {p_player: x.id, p_skills: sk}), `Valutazione di ${x.n}: ${ovr(sk)}`)) await reload();
   } else if (f.id === 'namef') {
     const n = v('mn').trim(); if (!n) return;
     const {data, error} = await sb.auth.updateUser({data: {name: n}});
@@ -905,6 +929,11 @@ document.addEventListener('change', e => {
   else if (t.id === 'hg') { hf.g = t.value; t.blur(); render(); }
 });
 document.addEventListener('input', e => {
+  if (e.target.id?.startsWith('sk-')) {
+    document.getElementById('so-' + e.target.id.slice(3)).textContent = e.target.value;
+    document.getElementById('sko').textContent = ovr(Object.fromEntries(SK.map(([k]) => [k, +document.getElementById('sk-' + k).value])));
+    return;
+  }
   if (e.target.id === 'hq') { hf.q = e.target.value; const pos = e.target.selectionStart; render(); const i = document.getElementById('hq'); i.focus(); i.setSelectionRange(pos, pos); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (dirty) safeRender(); }, 0));

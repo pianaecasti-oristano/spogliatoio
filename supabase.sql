@@ -281,3 +281,23 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.set_my_pos from public, anon;
 grant execute on function public.set_my_pos to authenticated;
+
+-- ---------- aggiornamento: carta del giocatore (dicembre 2026) ----------
+alter table public.players add column if not exists skills jsonb;
+
+-- ognuno imposta le proprie capacità; l'admin anche quelle degli altri giocatori del gruppo
+create or replace function public.set_skills(p_player uuid, p_skills jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare pr players; k text;
+begin
+  select * into pr from players where id = p_player;
+  if pr.id is null then raise exception 'Giocatore non trovato'; end if;
+  if not (pr.user_id = auth.uid() or is_admin(pr.group_id)) then raise exception 'Puoi cambiare solo le tue capacità'; end if;
+  foreach k in array array['vel','tir','pas','dri','dif','fis'] loop
+    if coalesce(jsonb_typeof(p_skills->k), '') <> 'number' or (p_skills->>k)::numeric not between 1 and 10 then raise exception 'Valori da 1 a 10'; end if;
+  end loop;
+  update players set skills = jsonb_build_object('vel', (p_skills->>'vel')::int, 'tir', (p_skills->>'tir')::int, 'pas', (p_skills->>'pas')::int,
+    'dri', (p_skills->>'dri')::int, 'dif', (p_skills->>'dif')::int, 'fis', (p_skills->>'fis')::int) where id = p_player;
+end $$;
+revoke all on function public.set_skills from public, anon;
+grant execute on function public.set_skills to authenticated;

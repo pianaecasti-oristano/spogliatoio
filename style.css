@@ -196,3 +196,27 @@ button.grp{font:inherit;color:inherit;cursor:pointer}
 .res{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;font:800 14px "Barlow Condensed",sans-serif;color:#fff;margin-left:3px;background:#8a8f99}
 .res.V{background:#169c5a}.res.S{background:#d6223a}
 .res.lg{width:44px;height:44px;border-radius:12px;font-size:22px;margin:0;flex:none}
+.pcard{margin-top:18px;border-radius:22px;padding:18px;color:#fff;background:linear-gradient(150deg,#1d2028 0%,#14161b 55%),#14161b;position:relative;overflow:hidden;box-shadow:0 6px 18px #0003}
+.pcard::before{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;border:18px solid var(--pc);opacity:.25}
+.pcard::after{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--pc)}
+.pc-top{display:flex;align-items:center;gap:16px;position:relative}
+.pc-o{text-align:center;min-width:76px}
+.pc-o b{display:block;font:800 60px/1 "Barlow Condensed",sans-serif;color:var(--acc)}
+.pc-o span{font:700 13px "Barlow Condensed",sans-serif;letter-spacing:1.5px;color:#c9ccd3}
+.pc-n{display:flex;align-items:center;gap:12px;flex:1}
+.pc-n .av.lg{width:60px;height:60px;font-size:24px;border:3px solid var(--pc)}
+.pc-n b{font:800 30px/1 "Barlow Condensed",sans-serif;text-transform:uppercase}
+.pc-sk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 14px;margin:18px 0 14px;position:relative}
+.pc-sk div{display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:6px}
+.pc-sk b{font:800 28px/1 "Barlow Condensed",sans-serif}
+.pc-sk span{font:700 14px "Barlow Condensed",sans-serif;letter-spacing:1px;color:#a0a6b1}
+.pc-sk i{grid-column:1/-1;height:4px;border-radius:99px;background:#ffffff1f;margin-top:4px;overflow:hidden}
+.pc-sk em{display:block;height:100%;background:var(--acc);border-radius:99px}
+.pcard .btn{width:100%;position:relative}
+.ovr{display:inline-block;background:var(--top);color:#fff;border-radius:6px;padding:0 6px;font:700 14px "Barlow Condensed",sans-serif;vertical-align:1px}
+.skr{display:grid;grid-template-columns:96px 1fr 30px;align-items:center;gap:10px}
+.skr label{margin:0}
+.skr input{min-height:36px;padding:0;border:0;background:none;accent-color:var(--acc)}
+.skr output{font:800 22px "Barlow Condensed",sans-serif;text-align:right}
+.ovrl{text-align:center;font-weight:600}
+.ovrl b{font:800 32px "Barlow Condensed",sans-serif;color:var(--accink);vertical-align:-3px}
