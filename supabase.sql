@@ -268,3 +268,16 @@ begin
     end loop;
   end if;
 end $$;
+
+-- ---------- aggiornamento: diretta, cambio portiere, ruoli (dicembre 2026) ----------
+alter table public.players add column if not exists pos text not null default 'J' check (pos in ('P', 'D', 'C', 'A', 'J'));
+alter table public.matches add column if not exists clock_start timestamptz;
+alter table public.matches add column if not exists clock_acc int not null default 0 check (clock_acc between 0 and 36000);
+alter table public.matches add column if not exists keeper_min int not null default 6 check (keeper_min between 0 and 30);
+
+create or replace function public.set_my_pos(p_pos text) returns void
+language sql security definer set search_path = public as $$
+  update players set pos = p_pos where user_id = auth.uid() and p_pos in ('P', 'D', 'C', 'A', 'J');
+$$;
+revoke all on function public.set_my_pos from public, anon;
+grant execute on function public.set_my_pos to authenticated;
