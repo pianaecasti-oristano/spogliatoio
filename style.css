@@ -229,3 +229,6 @@ button.grp{font:inherit;color:inherit;cursor:pointer}
 .vlisten{text-align:center;padding:10px 0}
 .vdot{width:64px;height:64px;border-radius:50%;background:#d6223a;margin:0 auto 14px;animation:vp 1s ease-in-out infinite}
 @keyframes vp{0%,100%{transform:scale(.85);opacity:.7}50%{transform:scale(1.05);opacity:1}}
+.linkbtn{display:block;margin:4px auto 0;border:0;background:none;color:var(--accink);font-weight:600;font-size:15px;min-height:40px;text-decoration:underline}
+.ok{color:#169c5a;font-size:14px;font-weight:600}
+.danger-t{color:#d6223a!important}

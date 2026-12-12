@@ -19,6 +19,7 @@ const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174
 let sb = null, user = null, loaded = false, dirty = false;
 let P = [], G = [], M = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
+let recovering = false, authInfo = '';
 let authMode = 'in', authErr = '', joinInfo = null, joinCode = null, busy = false, installEvt = null;
 
 /* ---------- helper ---------- */
@@ -89,6 +90,8 @@ const errMsg = e => {
   if (/Invalid login credentials/i.test(m)) return 'Email o password sbagliate.';
   if (/already registered/i.test(m)) return 'Questa email ha già un account: accedi.';
   if (/Password should be/i.test(m)) return 'La password deve avere almeno 6 caratteri.';
+  if (/different from the old/i.test(m)) return 'La nuova password deve essere diversa da quella vecchia.';
+  if (/rate limit/i.test(m)) return 'Troppe richieste in poco tempo: riprova più tardi.';
   if (/Email not confirmed/i.test(m)) return 'Conferma prima la tua email (controlla la posta).';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Connessione assente. Riprova.';
   if (/row-level security/i.test(m)) return 'Non hai il permesso per farlo.';
@@ -150,6 +153,15 @@ function matchCard(m) {
 }
 
 function vAuth() {
+  if (authMode === 'reset') {
+    hd(`<div class="hero"><div class="kick">Password dimenticata</div><h1>Recupera l'accesso</h1><p>Ti mandiamo per email un link per scegliere una password nuova.</p></div>`);
+    return `<div class="card auth"><form id="resetf">
+      <div><label for="re">La tua email</label><input id="re" type="email" required autocomplete="email"></div>
+      ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}${authInfo ? `<p class="ok">${esc(authInfo)}</p>` : ''}
+      <button class="btn" style="width:100%" ${busy ? 'disabled' : ''}>${busy ? 'Un attimo…' : 'Mandami il link'}</button>
+      <button type="button" class="btn ghost" style="width:100%" data-act="amode" data-v="in">Torna all'accesso</button>
+      <p class="small mut">Non arriva niente? Guarda nello spam. Se ancora niente, chiedi all'admin del gruppo.</p></form></div>`;
+  }
   const up = authMode === 'up';
   hd(`<div class="hero"><div class="kick">Calcetto tra amici</div><h1>${up ? 'Crea il tuo account' : 'Entra nello spogliatoio'}</h1>
     <p>Convocazioni, squadre, tabellino e voto del migliore in campo, condivisi con il tuo gruppo.</p></div>`);
@@ -163,7 +175,16 @@ function vAuth() {
       <div><label for="ap">Password</label><input id="ap" type="password" required minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}"></div>
       ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
       <button class="btn" style="width:100%" ${busy ? 'disabled' : ''}>${busy ? 'Un attimo…' : up ? 'Crea account' : 'Accedi'}</button>
+      ${up ? '' : '<button type="button" class="linkbtn" data-act="amode" data-v="reset">Password dimenticata?</button>'}
     </form></div>`;
+}
+function vNewPass() {
+  hd(`<div class="hero"><div class="kick">Recupero password</div><h1>Scegli una password nuova</h1></div>`);
+  return `<div class="card auth"><form id="npf">
+    <div><label for="np1">Nuova password</label><input id="np1" type="password" required minlength="6" autocomplete="new-password"></div>
+    <div><label for="np2">Ripetila</label><input id="np2" type="password" required minlength="6" autocomplete="new-password"></div>
+    ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
+    <button class="btn" style="width:100%">Salva la password</button></form></div>`;
 }
 
 function vSetup() {
@@ -315,7 +336,8 @@ function vPlayer(id) {
         <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
-    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}`;
+    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
+      ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}`;
 }
 
 function vMatch(id) {
@@ -564,6 +586,9 @@ function vProfile() {
     ${mine.length ? `<h2>Il tuo ruolo preferito</h2><div class="card"><div class="lvsel pos" role="group" aria-label="Ruolo preferito">${POS.map(([k, n]) => `<button type="button" class="${k === myPos ? 'on' : ''}" data-act="mypos" data-v="${k}">${n}</button>`).join('')}</div>
       <p class="small mut" style="margin-top:8px">Serve all'admin per fare le squadre: con due portieri presenti, il bilanciamento ne mette uno per parte.</p></div>` : ''}
     <h2>Account</h2><div class="card"><form id="namef" class="row" style="flex-wrap:nowrap"><input id="mn" value="${esc(myName())}" maxlength="40" aria-label="Il tuo nome" required><button class="btn">Salva nome</button></form>
+    <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
+      <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
+      <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
     <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>`;
 }
 
@@ -575,6 +600,7 @@ function render() {
   const nav = document.getElementById('nav');
   if (!sb) h = vSetup();
   else if (!user) h = vAuth();
+  else if (recovering) h = vNewPass();
   else if (!loaded) { hd(''); h = '<div class="load">Caricamento…</div>'; }
   else if (r.startsWith('join-')) h = vJoin();
   else if (r.startsWith('m-')) { h = vMatch(r.slice(2)); gid = mt(r.slice(2))?.g; }
@@ -597,6 +623,12 @@ function render() {
 }
 function go() {
   let h = decodeURIComponent(location.hash.slice(1)) || 'home';
+  // ritorno dal link della mail (Supabase): non è una pagina dell'app
+  if (/(^|&)(access_token|error)=/.test(h)) {
+    if (/error_code=otp_expired/.test(h)) setTimeout(() => toast('Il link è scaduto o già usato: chiedine uno nuovo'), 300);
+    else if (/(^|&)error=/.test(h)) setTimeout(() => toast('Link non valido: chiedine uno nuovo'), 300);
+    h = 'home';
+  }
   // vecchi indirizzi: #g-<id> apre quel gruppo, #storico le partite
   if (h.startsWith('g-')) { setG(h.slice(2)); h = 'home'; history.replaceState(null, '', '#home'); }
   if (h === 'storico') { h = 'home'; history.replaceState(null, '', '#home'); }
@@ -660,7 +692,7 @@ document.addEventListener('click', async e => {
     return;
   }
   const a = b.dataset.act;
-  if (a === 'amode') { authMode = b.dataset.v; authErr = ''; render(); }
+  if (a === 'amode') { authMode = b.dataset.v; authErr = ''; authInfo = ''; render(); }
   else if (a === 'tab') { mtab[m.id] = b.dataset.t; sel = null; dsel = null; render(); }
   else if (a === 'cu') {
     const p = b.dataset.p, v = b.dataset.v;
@@ -834,9 +866,16 @@ document.addEventListener('click', async e => {
       ${self ? '' : `<button type="button" class="btn ghost" style="width:100%" data-act="rmp" data-p="${p.id}">Togli dalla rosa di ${esc(g.n)}</button>`}</form>`);
   }
   else if (a === 'lv') { const w = document.getElementById('plv'); w.dataset.v = b.dataset.v; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
+  else if (a === 'rmp0') {
+    const p = pl(b.dataset.p);
+    modal(`<h3 style="font-size:26px">Togliere ${esc(p.n)} dalla rosa?</h3><p class="small mut" style="margin-top:6px">Non verrà più convocato e sparisce dall'elenco dei giocatori. Gol, presenze e voti delle partite già giocate restano nello storico. Se ha un account e rientra con il link d'invito, ritrova tutto.</p>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp" data-act="rmp" data-p="${p.id}">Togli dalla rosa</button></div>`);
+  }
   else if (a === 'rmp') {
     closeModal(); const p = pl(b.dataset.p); p.act = false;
-    await db(sb.from('players').update({active: false, is_admin: false}).eq('id', p.id), `${p.n} tolto dalla rosa`); await reload();
+    await db(sb.from('players').update({active: false, is_admin: false}).eq('id', p.id), `${p.n} tolto dalla rosa`);
+    if (route.startsWith('pl-')) location.hash = 'giocatori';
+    await reload();
   }
   else if (a === 'newm') {
     const nx = Date.now() + 7 * DAY, last = M.filter(x => x.g === b.dataset.g).sort((x, y) => x.dt - y.dt).at(-1);
@@ -889,6 +928,25 @@ document.addEventListener('submit', async e => {
       }
     } catch (err) { authErr = errMsg(err); }
     busy = false; render(); keep();
+    return;
+  }
+  if (f.id === 'resetf') {
+    const email = v('re').trim();
+    busy = true; authErr = ''; authInfo = ''; render();
+    const {error} = await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname});
+    busy = false;
+    if (error) authErr = /rate limit/i.test(error.message) ? 'Troppe richieste in poco tempo: riprova tra un\'ora.' : errMsg(error);
+    else authInfo = 'Fatto: se l\'email è registrata ti arriva un link. Aprilo da questo telefono.';
+    render(); const re = document.getElementById('re'); if (re) re.value = email;
+    return;
+  }
+  if (f.id === 'npf' || f.id === 'pwf') {
+    const a1 = v(f.id === 'npf' ? 'np1' : 'pw1'), a2 = v(f.id === 'npf' ? 'np2' : 'pw2');
+    if (a1 !== a2) { if (f.id === 'npf') { authErr = 'Le due password non coincidono.'; render(); } else toast('Le due password non coincidono'); return; }
+    if (btn) btn.disabled = true;
+    const {error} = await sb.auth.updateUser({password: a1});
+    if (error) { if (f.id === 'npf') { authErr = errMsg(error); render(); } else { toast(errMsg(error)); btn.disabled = false; } return; }
+    recovering = false; authErr = ''; document.activeElement?.blur(); render(); toast('Password aggiornata');
     return;
   }
   if (btn) btn.disabled = true;
@@ -1273,6 +1331,7 @@ if (configured) {
   sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
   let channel = null;
   sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY') { recovering = true; authErr = ''; history.replaceState(null, '', location.pathname + '#home'); }
     const prev = user?.id;
     user = session?.user || null;
     if (user && user.id !== prev) {
