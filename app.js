@@ -175,16 +175,18 @@ function vAuth() {
       <div><label for="ap">Password</label><input id="ap" type="password" required minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}"></div>
       ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
       <button class="btn" style="width:100%" ${busy ? 'disabled' : ''}>${busy ? 'Un attimo…' : up ? 'Crea account' : 'Accedi'}</button>
-      ${up ? '' : '<button type="button" class="linkbtn" data-act="amode" data-v="reset">Password dimenticata?</button>'}
+      ${up ? '' : '<p class="small mut" style="text-align:center">Password dimenticata? Chiedi all\'admin del tuo gruppo.</p>'}
     </form></div>`;
 }
 function vNewPass() {
-  hd(`<div class="hero"><div class="kick">Recupero password</div><h1>Scegli una password nuova</h1></div>`);
+  const tmp = !recovering;
+  hd(`<div class="hero"><div class="kick">${tmp ? 'Password provvisoria' : 'Recupero password'}</div><h1>Scegli una password nuova</h1>${tmp ? '<p>Sei entrato con la password provvisoria data dall\'admin. Scegline una tua per continuare.</p>' : ''}</div>`);
   return `<div class="card auth"><form id="npf">
     <div><label for="np1">Nuova password</label><input id="np1" type="password" required minlength="6" autocomplete="new-password"></div>
     <div><label for="np2">Ripetila</label><input id="np2" type="password" required minlength="6" autocomplete="new-password"></div>
     ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
-    <button class="btn" style="width:100%">Salva la password</button></form></div>`;
+    <button class="btn" style="width:100%">Salva la password</button>
+    ${tmp ? '<button type="button" class="btn ghost" style="width:100%" data-act="logout">Esci</button>' : ''}</form></div>`;
 }
 
 function vSetup() {
@@ -337,6 +339,7 @@ function vPlayer(id) {
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
     ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
+      ${x.uid && x.uid !== user.id && x.act && !x.adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="tpw0" data-p="${id}">Password provvisoria</button>` : ''}
       ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}`;
 }
 
@@ -600,7 +603,7 @@ function render() {
   const nav = document.getElementById('nav');
   if (!sb) h = vSetup();
   else if (!user) h = vAuth();
-  else if (recovering) h = vNewPass();
+  else if (recovering || user.user_metadata?.must_change) h = vNewPass();
   else if (!loaded) { hd(''); h = '<div class="load">Caricamento…</div>'; }
   else if (r.startsWith('join-')) h = vJoin();
   else if (r.startsWith('m-')) { h = vMatch(r.slice(2)); gid = mt(r.slice(2))?.g; }
@@ -871,6 +874,22 @@ document.addEventListener('click', async e => {
     modal(`<h3 style="font-size:26px">Togliere ${esc(p.n)} dalla rosa?</h3><p class="small mut" style="margin-top:6px">Non verrà più convocato e sparisce dall'elenco dei giocatori. Gol, presenze e voti delle partite già giocate restano nello storico. Se ha un account e rientra con il link d'invito, ritrova tutto.</p>
       <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp" data-act="rmp" data-p="${p.id}">Togli dalla rosa</button></div>`);
   }
+  else if (a === 'tpw0') {
+    const p = pl(b.dataset.p);
+    modal(`<h3 style="font-size:26px">Password provvisoria per ${esc(p.n)}?</h3><p class="small mut" style="margin-top:6px">Serve se ha dimenticato la password. La sua password attuale smette di funzionare e viene disconnesso dai suoi dispositivi. Tu gli mandi quella provvisoria su WhatsApp: entra con la sua email e quella, poi l'app gli fa scegliere una password nuova.</p>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" data-act="tpw" data-p="${p.id}">Crea password</button></div>`);
+  }
+  else if (a === 'tpw') {
+    const p = pl(b.dataset.p); b.disabled = true;
+    const {data, error} = await sb.rpc('admin_temp_password', {p_player: p.id});
+    if (error || !data) { closeModal(); toast(error ? errMsg(error) : 'Non è stato possibile'); return; }
+    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Spogliatoio: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
+    modal(`<h3 style="font-size:26px">Password di ${esc(p.n)}</h3><p class="small mut" style="margin-top:6px">Mandala solo a questo giocatore. Al primo accesso dovrà sceglierne una nuova.</p>
+      <div class="tpw" id="tpwv">${esc(data)}</div>
+      <div class="row"><a class="btn sp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Manda su WhatsApp</a><button class="btn ghost" data-act="tpwc" data-v="${esc(data)}">Copia</button></div>
+      <button class="btn ghost" style="width:100%;margin-top:10px" data-act="cancel">Chiudi</button>`);
+  }
+  else if (a === 'tpwc') { try { await navigator.clipboard.writeText(b.dataset.v); toast('Password copiata'); } catch { toast('Copiala a mano'); } }
   else if (a === 'rmp') {
     closeModal(); const p = pl(b.dataset.p); p.act = false;
     await db(sb.from('players').update({active: false, is_admin: false}).eq('id', p.id), `${p.n} tolto dalla rosa`);
@@ -944,8 +963,9 @@ document.addEventListener('submit', async e => {
     const a1 = v(f.id === 'npf' ? 'np1' : 'pw1'), a2 = v(f.id === 'npf' ? 'np2' : 'pw2');
     if (a1 !== a2) { if (f.id === 'npf') { authErr = 'Le due password non coincidono.'; render(); } else toast('Le due password non coincidono'); return; }
     if (btn) btn.disabled = true;
-    const {error} = await sb.auth.updateUser({password: a1});
+    const {data: ud, error} = await sb.auth.updateUser({password: a1, data: {must_change: false}});
     if (error) { if (f.id === 'npf') { authErr = errMsg(error); render(); } else { toast(errMsg(error)); btn.disabled = false; } return; }
+    if (ud?.user) user = ud.user;
     recovering = false; authErr = ''; document.activeElement?.blur(); render(); toast('Password aggiornata');
     return;
   }

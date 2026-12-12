@@ -232,3 +232,4 @@ button.grp{font:inherit;color:inherit;cursor:pointer}
 .linkbtn{display:block;margin:4px auto 0;border:0;background:none;color:var(--accink);font-weight:600;font-size:15px;min-height:40px;text-decoration:underline}
 .ok{color:#169c5a;font-size:14px;font-weight:600}
 .danger-t{color:#d6223a!important}
+.tpw{margin:14px 0;padding:14px;border:2px dashed var(--acc);border-radius:12px;text-align:center;font:800 32px 'Barlow Condensed',sans-serif;letter-spacing:3px;user-select:all}
