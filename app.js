@@ -1344,7 +1344,12 @@ async function resultImage(m) {
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (route === 'profilo') safeRender(); });
 window.addEventListener('hashchange', go);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reloadSoon(); syncWake(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // quando esce una versione nuova la pagina si ricarica da sola (solo se c'era già una versione installata)
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !document.querySelector('#ov.open, .kal')) location.reload(); });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); }));
+}
 
 const configured = CFG.SUPABASE_URL && !CFG.SUPABASE_URL.startsWith('INSERISCI') && window.supabase;
 if (configured) {
