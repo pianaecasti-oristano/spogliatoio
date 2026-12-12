@@ -38,7 +38,9 @@ const fmtD = (t, o) => new Date(t).toLocaleDateString('it-IT', o);
 const hm = t => new Date(t).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
 const day = t => fmtD(t, {weekday:'short', day:'numeric', month:'short'});
 const sideOf = (m, p) => m.A.p.includes(p) ? 'A' : m.B.p.includes(p) ? 'B' : null;
-const score = m => { let a = 0, b = 0; m.goals.forEach(g => { const s = sideOf(m, g.p); if (s === 'A') a++; else if (s === 'B') b++; }); return {a, b}; };
+// squadra a cui va il gol: l'autogol conta per gli avversari di chi l'ha fatto
+const gs = (m, g) => { const s = sideOf(m, g.p); return g.o ? (s === 'A' ? 'B' : s === 'B' ? 'A' : null) : s; };
+const score = m => { let a = 0, b = 0; m.goals.forEach(g => { const s = gs(m, g); if (s === 'A') a++; else if (s === 'B') b++; }); return {a, b}; };
 const tally = m => { const t = {}; Object.values(m.votes).forEach(p => t[p] = (t[p] || 0) + 1); return t; };
 const leader = m => { const t = tally(m); let best = null; for (const k in t) if (!best || t[k] > t[best]) best = k; return best; };
 const closed = m => m.st === 'done' && m.vd && Date.now() > m.vd;
@@ -69,7 +71,7 @@ function stats(pid, gid) {
       const sc = score(m), mine = sd === 'A' ? sc.a : sc.b, oth = sd === 'A' ? sc.b : sc.a;
       if (mine > oth) s.w++; else if (mine < oth) s.l++; else s.d++;
     }
-    m.goals.forEach(g => { if (g.p === pid) s.g++; if (g.a === pid) s.a++; });
+    m.goals.forEach(g => { if (g.p === pid && !g.o) s.g++; if (g.a === pid) s.a++; });
     if (mvp(m) === pid) s.mvp++;
   });
   return s;
@@ -117,7 +119,7 @@ async function reload() {
   cr.forEach(c => { if (byId[c.match_id]) byId[c.match_id].cu[c.player_id] = c.status; });
   er.sort((a, b) => a.minute - b.minute).forEach(e => {
     const m = byId[e.match_id]; if (!m) return;
-    if (e.kind === 'g') m.goals.push({id:e.id, p:e.player_id, a:e.assist_id, m:e.minute});
+    if (e.kind === 'g') m.goals.push({id:e.id, p:e.player_id, a:e.assist_id, m:e.minute, o:!!e.own});
     else m.cards.push({id:e.id, p:e.player_id, k:e.card, m:e.minute});
   });
   vr.forEach(v => { if (byId[v.match_id]) byId[v.match_id].votes[v.voter_id] = v.player_id; });
@@ -220,10 +222,10 @@ function vMatches() {
   h += `<h2>Giocate</h2>${ms.some(m => m.st === 'done') ? `<input id="hq" type="search" placeholder="Cerca le partite di un giocatore" value="${esc(hf.q)}" autocomplete="off" aria-label="Cerca per giocatore" style="margin-bottom:10px">` : ''}
     <div class="stack">${dn.map(m => {
       const s = score(m), w = mvp(m), sc = {};
-      m.goals.forEach(x => sc[x.p] = (sc[x.p] || 0) + 1);
+      m.goals.forEach(x => { const k = x.o ? x.p + '|o' : x.p; sc[k] = (sc[k] || 0) + 1; });
       return `<a class="card" href="#m-${m.id}" style="display:block;text-decoration:none;color:inherit">
         <div class="row" style="flex-wrap:nowrap"><div><b>${esc(cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})))}</b><br><span class="small mut">${esc(m.loc)}</span></div><span class="score">${tdot(m.A.c)}${s.a}–${s.b}${tdot(m.B.c)}</span></div>
-        <p class="small" style="margin-top:8px"><span class="mut">Gol:</span> ${Object.entries(sc).map(([p, n]) => nm(p) + (n > 1 ? ' ×' + n : '')).join(', ') || 'nessuno'}</p>
+        <p class="small" style="margin-top:8px"><span class="mut">Gol:</span> ${Object.entries(sc).map(([k, n]) => nm(k.split('|')[0]) + (k.endsWith('|o') ? ' (aut.)' : '') + (n > 1 ? ' ×' + n : '')).join(', ') || 'nessuno'}</p>
         <p class="small"><span class="mut">MVP:</span> ${w ? `<b>${nm(w)}</b>` : closed(m) ? 'nessuno' : 'voto in corso'}</p></a>`;
     }).join('') || `<p class="card empty">${q ? 'Nessuna partita trovata.' : 'Ancora nessuna partita giocata.'}</p>`}</div>`;
   return h;
@@ -308,7 +310,7 @@ function vPlayer(id) {
     <div class="card row" style="margin-top:10px;justify-content:space-between"><span><span class="small mut">Gol a partita</span><br><b style="font:800 26px 'Barlow Condensed'">${gpm}</b></span>
       <span style="text-align:right"><span class="small mut">${form.length > 1 ? `Ultime ${form.length} partite` : 'Ultima partita'}</span><br>${form.map(r => `<span class="res ${r}">${r}</span>`).join('') || '<span class="mut">—</span>'}</span></div>
     <h2>Partite giocate</h2><div class="stack">${ms.map(m => {
-      const r = res(m), sc = score(m), gl = m.goals.filter(q => q.p === id).length, as = m.goals.filter(q => q.a === id).length;
+      const r = res(m), sc = score(m), gl = m.goals.filter(q => q.p === id && !q.o).length, as = m.goals.filter(q => q.a === id).length;
       return `<a class="card mc" href="#m-${m.id}"><span class="res ${r} lg">${r}</span><span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'short', day:'numeric', month:'short'})))}</span><br>
         <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
@@ -429,7 +431,7 @@ function evList(m, ed, rev) {
   return `<div class="card" style="margin-top:10px">${ev.map(e => {
     const side = sideOf(m, e.p), c = side ? m[side].c : '#999';
     const ic = e.t === 'g' ? BALL : `<span class="crd" style="background:${e.k === 'y' ? '#ffc61a' : '#d6223a'}"></span>`;
-    return `<div class="ev"><span class="m">${e.m}'</span><span class="ic">${ic}</span><span>${tdot(c)} <b>${nm(e.p)}</b>${e.t === 'g' && e.a ? `<br><span class="small mut">assist ${nm(e.a)}</span>` : e.t === 'c' ? `<br><span class="small mut">cartellino ${e.k === 'y' ? 'giallo' : 'rosso'}</span>` : ''}</span>
+    return `<div class="ev"><span class="m">${e.m}'</span><span class="ic">${ic}</span><span>${tdot(c)} <b>${nm(e.p)}</b>${e.t === 'g' && e.o ? `<br><span class="small" style="color:#d6223a">autogol, punto per ${colName(m[gs(m, e)]?.c)}</span>` : e.t === 'g' && e.a ? `<br><span class="small mut">assist ${nm(e.a)}</span>` : e.t === 'c' ? `<br><span class="small mut">cartellino ${e.k === 'y' ? 'giallo' : 'rosso'}</span>` : ''}</span>
       ${ed ? `<button class="x" aria-label="Elimina" data-act="del" data-m="${m.id}" data-id="${e.id}">×</button>` : ''}</div>`;
   }).join('') || '<p class="empty">Nessun evento ancora.</p>'}</div>`;
 }
@@ -459,10 +461,11 @@ function tLive(m) {
         <button class="btn ${run ? 'ghost' : ''}" style="flex:1" data-act="clk" data-m="${m.id}">${run ? '❚❚ Pausa' : e ? '▶ Riprendi' : '▶ Avvia cronometro'}</button>
         ${!run && e ? `<button class="btn ghost" data-act="clkr" data-m="${m.id}">Azzera</button>` : ''}
       </div>
-      ${last ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="undo" data-m="${m.id}">↩ Annulla ultimo gol (${nm(last.p)}, ${last.m}')</button>` : ''}
+      ${SR ? `<button class="btn mic" style="margin-top:10px;width:100%" data-act="voice" data-m="${m.id}">🎤 Comando vocale</button>` : ''}
+      ${last ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="undo" data-m="${m.id}">↩ Annulla ultimo gol (${nm(last.p)}${last.o ? ', autogol' : ''}, ${last.m}')</button>` : ''}
       <div class="card row" style="margin-top:10px;flex-wrap:nowrap"><label for="km" style="margin:0;flex:1">Cambio portiere ogni</label>
         <select id="km" data-m="${m.id}" style="width:auto">${KEEP.map(k => `<option value="${k}" ${k === m.km ? 'selected' : ''}>${k ? k + ' minuti' : 'mai'}</option>`).join('')}</select></div>
-      <p class="small mut" style="margin-top:6px">Al cambio portiere il telefono suona e vibra. Lo schermo resta acceso finché il cronometro gira e sei su questa pagina.</p>`;
+      <p class="small mut" style="margin-top:6px">Trillo all'avvio. Per il cambio portiere: trillo 30 secondi prima, conto alla rovescia negli ultimi 10, poi il cronometro si ferma 30 secondi e riparte da solo. Lo schermo resta acceso mentre sei su questa pagina.${SR ? ' Comando vocale: "gol Marco assist Luca", "autogol Paolo", "annulla".' : ''}</p>`;
   } else h += '<p class="lock">Il cronometro e i gol li gestisce l\'admin: qui li vedi in tempo reale.</p>';
   h += `<h2>Eventi</h2>${evList(m, false, true)}`;
   if (ed) h += `<button class="btn ghost" style="margin-top:12px;width:100%" data-act="close" data-m="${m.id}">Fine partita: concludi e apri il voto MVP</button>`;
@@ -478,7 +481,7 @@ function mStats(m) {
   const ps = [...m.A.p, ...m.B.p].map(p => ({p, s:sideOf(m, p), g:0, a:0, y:0, r:0, v:t[p] || 0}));
   const by = Object.fromEntries(ps.map(x => [x.p, x]));
   ['A','B'].forEach(k => T[k].f = m[k].p.reduce((s, p) => s + pl(p).r, 0));
-  m.goals.forEach(g => { const x = by[g.p]; if (x) { x.g++; T[x.s].g++; } if (g.a && by[g.a]) { by[g.a].a++; T[by[g.a].s].a++; } });
+  m.goals.forEach(g => { const x = by[g.p], t = gs(m, g); if (t) T[t].g++; if (x && !g.o) x.g++; if (g.a && by[g.a]) { by[g.a].a++; T[by[g.a].s].a++; } });
   m.cards.forEach(c => { const x = by[c.p]; if (x) { x[c.k]++; T[x.s][c.k]++; } });
   ps.sort((a, b) => (b.g * 2 + b.a) - (a.g * 2 + a.a) || b.v - a.v || pl(a.p).n.localeCompare(pl(b.p).n));
   return {T, ps};
@@ -507,13 +510,13 @@ function tTab(m) {
   if (m.st === 'done') h += tStats(m);
   if (ed) {
     h += `<h2>Aggiungi evento</h2><form class="card" id="evf" data-m="${m.id}">
-      <div class="seg" style="margin-bottom:12px"><button type="button" class="${evk === 'g' ? 'on' : ''}" data-act="evk" data-k="g" style="flex:1">Gol</button><button type="button" class="${evk === 'c' ? 'on' : ''}" data-act="evk" data-k="c" style="flex:1">Cartellino</button></div>
+      <div class="seg" style="margin-bottom:12px"><button type="button" class="${evk === 'g' ? 'on' : ''}" data-act="evk" data-k="g" style="flex:1">Gol</button><button type="button" class="${evk === 'o' ? 'on' : ''}" data-act="evk" data-k="o" style="flex:1">Autogol</button><button type="button" class="${evk === 'c' ? 'on' : ''}" data-act="evk" data-k="c" style="flex:1">Cartellino</button></div>
       <div class="fg">
-        <div><label for="ep">${evk === 'g' ? 'Marcatore' : 'Giocatore'}</label><select id="ep">${opts(false)}</select></div>
-        ${evk === 'g' ? `<div><label for="ea">Assist</label><select id="ea">${opts(true)}</select></div>` : `<div><label for="ek">Colore</label><select id="ek"><option value="y">Giallo</option><option value="r">Rosso</option></select></div>`}
+        <div><label for="ep">${evk === 'g' ? 'Marcatore' : evk === 'o' ? 'Chi ha fatto autogol' : 'Giocatore'}</label><select id="ep">${opts(false)}</select></div>
+        ${evk === 'o' ? '' : evk === 'g' ? `<div><label for="ea">Assist</label><select id="ea">${opts(true)}</select></div>` : `<div><label for="ek">Colore</label><select id="ek"><option value="y">Giallo</option><option value="r">Rosso</option></select></div>`}
         <div><label for="em">Minuto</label><input id="em" type="number" min="0" max="200" inputmode="numeric" value="${m.cs || m.ca ? liveMin(m) : Math.min(60, (ev.at(-1)?.m || 0) + 5)}"></div>
       </div>
-      <button class="btn" style="margin-top:12px;width:100%">${evk === 'g' ? 'Aggiungi gol' : 'Aggiungi cartellino'}</button></form>`;
+      <button class="btn" style="margin-top:12px;width:100%">${evk === 'g' ? 'Aggiungi gol' : evk === 'o' ? 'Aggiungi autogol' : 'Aggiungi cartellino'}</button></form>`;
     if (m.st !== 'done') h += `<button class="btn ghost" style="margin-top:12px;width:100%" data-act="close" data-m="${m.id}">Concludi la partita e apri il voto MVP</button>`;
   } else h += '<p class="lock">Solo l\'admin compila il tabellino.</p>';
   return h;
@@ -702,7 +705,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'clk') {
     unlockAudio();
-    if (m.cs) { m.ca = Math.round(el(m)); m.cs = null; } else m.cs = Date.now();
+    if (m.cs) { m.ca = Math.round(el(m)); m.cs = null; document.getElementById('kcd')?.remove(); } else { m.cs = Date.now(); trill(1.1); buzz([400]); kwait = null; document.getElementById('kal')?.remove(); }
     render();
     await db(sb.from('matches').update({clock_start: m.cs ? new Date(m.cs).toISOString() : null, clock_acc: m.ca}).eq('id', m.id));
   }
@@ -711,7 +714,7 @@ document.addEventListener('click', async e => {
       <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp" data-act="clkr2" data-m="${m.id}">Azzera</button></div>`);
   }
   else if (a === 'clkr2') {
-    closeModal(); m.cs = null; m.ca = 0; delete kpLast[m.id]; render();
+    closeModal(); m.cs = null; m.ca = 0; delete kst[m.id]; render();
     await db(sb.from('matches').update({clock_start: null, clock_acc: 0}).eq('id', m.id), 'Cronometro azzerato');
   }
   else if (a === 'lgoal') {
@@ -720,6 +723,8 @@ document.addEventListener('click', async e => {
     lg = {m: m.id, t, min: liveMin(m), p: null};
     modal(`<h3 style="font-size:26px">${tdot(m[t].c)} Gol ${colName(m[t].c)} · ${lg.min}'</h3><p class="small mut" style="margin:4px 0 12px">Chi ha segnato?</p>
       <div class="chips">${m[t].p.map(p => `<button class="chip btnlike" data-act="lsc" data-p="${p}">${av(p)}${nm(p)}</button>`).join('')}</div>
+      <p class="small mut" style="margin:16px 0 8px">Oppure autogol di un avversario (${colName(m[t === 'A' ? 'B' : 'A'].c)}):</p>
+      <div class="chips">${m[t === 'A' ? 'B' : 'A'].p.map(p => `<button class="chip btnlike og" data-act="log" data-p="${p}">${av(p)}${nm(p)}</button>`).join('')}</div>
       <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button></div>`);
   }
   else if (a === 'lsc') {
@@ -733,10 +738,23 @@ document.addEventListener('click', async e => {
   else if (a === 'las') {
     if (!lg?.p) return;
     const g = lg, mm = mt(g.m); lg = null; closeModal();
-    const r = await db(sb.from('events').insert({match_id: mm.id, kind: 'g', player_id: g.p, assist_id: b.dataset.a || null, minute: g.min}).select().single(), `Gol di ${pl(g.p).n}!`);
-    if (r) { mm.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute}); mm.goals.sort((x, y) => x.m - y.m); buzz([120]); }
-    render();
+    await addGoal(mm, {p: g.p, a: b.dataset.a || null, min: g.min});
   }
+  else if (a === 'log') {
+    if (!lg) return;
+    const g = lg, mm = mt(g.m); lg = null; closeModal();
+    await addGoal(mm, {p: b.dataset.p, o: true, min: g.min});
+  }
+  else if (a === 'voice') listen(m);
+  else if (a === 'vok') {
+    const vg = vpend; vpend = null; closeModal(); if (!vg) return;
+    const mm = mt(vg.m);
+    if (vg.undo) { const last = mm.goals.at(-1); if (last) { mm.goals = mm.goals.filter(x => x.id !== last.id); render(); await db(sb.from('events').delete().eq('id', last.id), `Annullato il gol di ${pl(last.p).n}`); } }
+    else await addGoal(mm, vg);
+  }
+  else if (a === 'vagain') { const mm = mt(vpend?.m); vpend = null; closeModal(); if (mm) listen(mm); }
+  else if (a === 'kgo') { kResume(mt(b.dataset.m), true); }
+  else if (a === 'kstay') { const k = document.getElementById('kal'); clearInterval(k?._t); k?.remove(); kwait = null; }
   else if (a === 'undo') {
     const last = m.goals.at(-1); if (!last) return;
     m.goals = m.goals.filter(x => x.id !== last.id); render();
@@ -881,9 +899,9 @@ document.addEventListener('submit', async e => {
   } else if (f.id === 'evf') {
     const m = mt(f.dataset.m), p = v('ep'), min = Math.max(0, +v('em') || 0);
     if (!p) return;
-    const row = evk === 'g' ? {match_id: m.id, kind: 'g', player_id: p, assist_id: v('ea') || null, minute: min} : {match_id: m.id, kind: 'c', player_id: p, card: v('ek'), minute: min};
-    const r = await db(sb.from('events').insert(row).select().single(), evk === 'g' ? `Gol di ${pl(p).n}` : `Cartellino a ${pl(p).n}`);
-    if (r) { if (r.kind === 'g') m.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute}); else m.cards.push({id: r.id, p: r.player_id, k: r.card, m: r.minute}); }
+    const row = evk === 'g' ? {match_id: m.id, kind: 'g', player_id: p, assist_id: v('ea') || null, minute: min} : evk === 'o' ? {match_id: m.id, kind: 'g', player_id: p, own: true, minute: min} : {match_id: m.id, kind: 'c', player_id: p, card: v('ek'), minute: min};
+    const r = await db(sb.from('events').insert(row).select().single(), evk === 'g' ? `Gol di ${pl(p).n}` : evk === 'o' ? `Autogol di ${pl(p).n}` : `Cartellino a ${pl(p).n}`);
+    if (r) { if (r.kind === 'g') { m.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute, o: !!r.own}); m.goals.sort((x, y) => x.m - y.m); } else m.cards.push({id: r.id, p: r.player_id, k: r.card, m: r.minute}); }
     document.activeElement?.blur(); render();
   } else if (f.id === 'nmf') {
     const fmt = +v('nf');
@@ -924,7 +942,7 @@ document.addEventListener('submit', async e => {
 
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'km') { const m = mt(t.dataset.m); m.km = +t.value; delete kpLast[m.id]; t.blur(); render(); db(sb.from('matches').update({keeper_min: m.km}).eq('id', m.id), m.km ? `Cambio portiere ogni ${m.km} minuti` : 'Avviso cambio portiere spento'); }
+  if (t.id === 'km') { const m = mt(t.dataset.m); m.km = +t.value; delete kst[m.id]; t.blur(); render(); db(sb.from('matches').update({keeper_min: m.km}).eq('id', m.id), m.km ? `Cambio portiere ogni ${m.km} minuti` : 'Avviso cambio portiere spento'); }
   else if (t.id === 'mod') { const m = mt(t.dataset.m); m[ft].f = t.value; t.blur(); render(); saveTeams(m); }
   else if (t.id === 'hg') { hf.g = t.value; t.blur(); render(); }
 });
@@ -974,48 +992,161 @@ document.addEventListener('pointerup', e => endDrag(e, true));
 document.addEventListener('pointercancel', e => endDrag(e, false));
 
 /* ---------- diretta: cronometro, cambio portiere, schermo acceso ---------- */
-const kpLast = {};
-let actx = null, wake = null;
+const kst = {}, KPAUSE = 30;
+let actx = null, wake = null, kwait = null, vpend = null;
 function unlockAudio() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
 }
-function beep(at, f, d) {
+function beep(at, f, d, vol = 0.5) {
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'square'; o.frequency.value = f; o.connect(g); g.connect(actx.destination);
-  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + d);
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + d);
   o.start(at); o.stop(at + d + 0.05);
 }
+// trillo tipo fischietto: nota acuta che vibra veloce, a volume pieno
+function trill(d = 0.9, f = 2700) {
+  try {
+    unlockAudio(); if (!actx) return;
+    const t = actx.currentTime, out = actx.createGain(), lfo = actx.createOscillator(), dep = actx.createGain();
+    lfo.frequency.value = 26; dep.gain.value = 320; lfo.connect(dep);
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.9, t + 0.03);
+    out.gain.setValueAtTime(0.9, t + d - 0.06); out.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    out.connect(actx.destination);
+    [['sine', 1, 0.75], ['square', 0.5, 0.25]].forEach(([ty, mul, vol]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = ty; o.frequency.value = f * mul; dep.connect(o.frequency); g.gain.value = vol; o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + d + 0.05);
+    });
+    lfo.start(t); lfo.stop(t + d + 0.05);
+  } catch {}
+}
+const tick1 = (f = 1500, d = 0.12) => { try { unlockAudio(); if (actx) beep(actx.currentTime, f, d, 0.7); } catch {} };
 const buzz = p => { try { navigator.vibrate?.(p); } catch {} };
-function keeperAlert(m) {
-  buzz([500, 200, 500, 200, 500]);
-  try { if (actx) { const t = actx.currentTime; [0, 0.35, 0.7].forEach((d, i) => beep(t + d, i === 2 ? 1320 : 880, 0.25)); } } catch {}
-  let n = 20;
+function kBox(html) {
   const box = document.getElementById('kal') || Object.assign(document.createElement('div'), {id: 'kal', className: 'kal'});
-  box.setAttribute('role', 'alert');
-  const draw = () => { box.innerHTML = `<div><div style="font-size:54px;line-height:1">🧤</div><b>CAMBIO PORTIERE</b><p>${esc(grp(m.g)?.n || '')} · ${clock(el(m))}</p><p class="small">Si chiude da solo tra ${n} s</p><button class="btn" data-act="kclose">Fatto</button></div>`; };
-  draw(); document.body.append(box);
-  clearInterval(box._t);
-  box._t = setInterval(() => { if (--n <= 0) { clearInterval(box._t); box.remove(); } else draw(); }, 1000);
+  box.setAttribute('role', 'alert'); box.innerHTML = `<div>${html}</div>`;
+  if (!box.isConnected) document.body.append(box);
+  return box;
+}
+async function saveClock(m) { await db(sb.from('matches').update({clock_start: m.cs ? new Date(m.cs).toISOString() : null, clock_acc: m.ca}).eq('id', m.id)); }
+// arrivati al cambio: fermo il cronometro, pausa di 30 secondi, poi riparte
+async function kChange(m, k) {
+  const per = m.km * 60;
+  m.ca = k * per; m.cs = null; document.getElementById('kcd')?.remove();
+  trill(1.6, 2900); buzz([700, 150, 700]);
+  kwait = {m: m.id, at: Date.now() + KPAUSE * 1000, ca: m.ca};
+  render(); kDraw();
+  await saveClock(m);
+}
+function kDraw() {
+  if (!kwait) return;
+  const m = mt(kwait.m), n = Math.max(0, Math.ceil((kwait.at - Date.now()) / 1000));
+  kBox(`<div style="font-size:54px;line-height:1">🧤</div><b>CAMBIO PORTIERE</b><p>Si riparte tra</p><div class="kn">${n}</div>
+    <div class="row" style="justify-content:center"><button class="btn" data-act="kgo" data-m="${m.id}">Riparti subito</button><button class="btn ghost2" data-act="kstay">Resta in pausa</button></div>`);
+}
+async function kResume(m, now) {
+  const w = kwait; kwait = null; document.getElementById('kal')?.remove();
+  if (!m || !w || m.cs || m.ca !== w.ca || m.st === 'done') return;
+  m.cs = Date.now(); trill(1.1); buzz([400]); render();
+  await saveClock(m);
 }
 const liveOn = () => { const m = route.startsWith('m-') && mt(route.slice(2)); return m && m.st !== 'done' && document.getElementById('clk') ? m : null; };
 async function syncWake() {
-  const m = liveOn(), want = !!(m && m.cs && document.visibilityState === 'visible');
+  const m = liveOn(), want = !!(m && (m.cs || kwait) && document.visibilityState === 'visible');
   try {
     if (want && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
     else if (!want && wake) { const w = wake; wake = null; await w.release(); }
   } catch {}
 }
 setInterval(() => {
+  if (kwait) { if (Date.now() >= kwait.at) kResume(mt(kwait.m)); else kDraw(); }
   const m = liveOn(); if (!m) return;
   const e = el(m), kp = document.getElementById('kp');
   document.getElementById('clk').textContent = clock(e);
   if (kp && m.km) kp.innerHTML = keepTxt(m);
-  if (m.km && m.cs && isAdm(m.g)) {
-    const k = Math.floor(e / (m.km * 60));
-    if (kpLast[m.id] !== undefined && k > kpLast[m.id]) keeperAlert(m);
-    kpLast[m.id] = k;
+  if (!(m.km && m.cs && isAdm(m.g))) { if (kst[m.id]) kst[m.id].live = false; document.getElementById('kcd')?.remove(); return; }
+  const per = m.km * 60, k = Math.floor(e / per), left = per - (e % per), sec = Math.ceil(left);
+  let st = kst[m.id];
+  if (!st || !st.live) st = kst[m.id] = {k, live: true, warned: left <= 30, cd: left <= 10 ? sec : 99};
+  if (k > st.k) { st.k = k; st.warned = false; st.cd = 99; kChange(m, k); return; }
+  if (!st.warned && left <= 30) { st.warned = true; trill(0.7); buzz([300]); toast('Cambio portiere tra 30 secondi'); }
+  if (left <= 10 && sec < st.cd) {
+    st.cd = sec; tick1(sec <= 3 ? 1900 : 1400, 0.15); buzz([80]);
+    const cd = document.getElementById('kcd') || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'kcd', className: 'kcd'}));
+    cd.innerHTML = `<span>🧤 Cambio portiere tra</span><b>${sec}</b>`;
   }
-}, 1000);
+}, 250);
+
+/* ---------- gol (anche da comando vocale) ---------- */
+async function addGoal(mm, g) {
+  const row = {match_id: mm.id, kind: 'g', player_id: g.p, assist_id: g.o ? null : g.a || null, minute: g.min};
+  if (g.o) row.own = true;
+  const r = await db(sb.from('events').insert(row).select().single(), g.o ? `Autogol di ${pl(g.p).n}` : `Gol di ${pl(g.p).n}!`);
+  if (r) { mm.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute, o: !!r.own}); mm.goals.sort((x, y) => x.m - y.m); buzz([120]); }
+  render();
+}
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function lev(a, b) {
+  const d = Array.from({length: a.length + 1}, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// trova il giocatore in campo più vicino alle parole dette
+function findP(m, words) {
+  const w = norm(words); if (!w) return null;
+  let best = null, bs = 99;
+  [...m.A.p, ...m.B.p].forEach(p => {
+    const n = norm(pl(p).n), first = n.split(' ')[0];
+    let sc = w === n || w === first ? 0 : n.startsWith(w) || w.startsWith(first) ? 1 : Math.min(lev(w, n), lev(w.split(' ')[0], first)) + 1;
+    if (sc < bs) { bs = sc; best = p; }
+  });
+  return bs <= 2 ? best : null;
+}
+function parseCmd(m, t) {
+  const s = ' ' + norm(t).replace(/\bgoal\b/g, 'gol').replace(/\bautorete\b|\bauto gol\b/g, 'autogol') + ' ';
+  if (/\b(annulla|cancella)\b/.test(s)) return {undo: true};
+  let mt_ = s.match(/\bautogol (?:di )?(.+?)\s*$/);
+  if (mt_) { const p = findP(m, mt_[1]); return p ? {p, o: true} : null; }
+  mt_ = s.match(/\b(?:gol|rete|segna|ha segnato) (?:di )?(.+?)(?: (?:assist|su assist|passaggio) (?:di )?(.+?))?\s*$/);
+  if (mt_) {
+    const p = findP(m, mt_[1]); if (!p) return null;
+    const a = mt_[2] ? findP(m, mt_[2]) : null;
+    return {p, a: a && a !== p && sideOf(m, a) === sideOf(m, p) ? a : null, an: mt_[2] && !a};
+  }
+  return null;
+}
+function listen(m) {
+  if (!SR) return toast('Il comando vocale non funziona su questo browser: usa Chrome su Android');
+  const min = liveMin(m), rec = new SR();
+  rec.lang = 'it-IT'; rec.interimResults = false; rec.maxAlternatives = 5;
+  modal(`<div class="vlisten"><div class="vdot"></div><h3 style="font-size:26px">Ti ascolto…</h3><p class="small mut">Di' per esempio: <b>"gol Marco assist Luca"</b>, <b>"autogol Paolo"</b> oppure <b>"annulla"</b>.</p>
+    <button class="btn ghost" style="margin-top:14px" data-act="cancel">Annulla</button></div>`);
+  let done = false;
+  rec.onresult = e => {
+    done = true;
+    const alts = Array.from(e.results[0]).map(r => r.transcript);
+    let c = null, heard = alts[0];
+    for (const t of alts) { c = parseCmd(m, t); if (c) { heard = t; break; } }
+    if (!c) {
+      modal(`<h3 style="font-size:26px">Non ho capito</h3><p class="small mut" style="margin-top:6px">Ho sentito: "<b>${esc(heard)}</b>". Prova con "gol" seguito dal nome.</p>
+        <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="vagain">Riprova</button></div>`);
+      vpend = {m: m.id}; return;
+    }
+    vpend = {...c, m: m.id, min};
+    const team = c.p ? m[gs(m, {p: c.p, o: c.o})] : null;
+    const what = c.undo ? (m.goals.at(-1) ? `Annullare l'ultimo gol (${nm(m.goals.at(-1).p)}, ${m.goals.at(-1).m}')?` : 'Non ci sono gol da annullare.')
+      : c.o ? `Autogol di <b>${nm(c.p)}</b>: punto per ${tdot(team.c)} ${colName(team.c)} · ${min}'`
+      : `Gol di <b>${nm(c.p)}</b> ${tdot(team.c)} ${colName(team.c)} · ${min}'${c.a ? `<br>assist <b>${nm(c.a)}</b>` : c.an ? '<br><span class="small mut">assist non riconosciuto: lo salvo senza</span>' : ''}`;
+    modal(`<h3 style="font-size:26px">Confermi?</h3><p style="margin-top:8px;font-size:18px">${what}</p><p class="small mut" style="margin-top:6px">Ho sentito: "${esc(heard)}"</p>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="vagain">Riprova</button>${c.undo && !m.goals.length ? '' : '<button class="btn sp" data-act="vok">Conferma</button>'}</div>`);
+  };
+  rec.onerror = e => { done = true; vpend = {m: m.id}; modal(`<h3 style="font-size:26px">Microfono non disponibile</h3><p class="small mut" style="margin-top:6px">${e.error === 'not-allowed' ? 'Consenti l\'uso del microfono al browser e riprova.' : e.error === 'no-speech' ? 'Non ho sentito niente.' : 'Riprova tra un attimo.'}</p>
+    <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="vagain">Riprova</button></div>`); };
+  rec.onend = () => { if (!done) { vpend = {m: m.id}; modal(`<h3 style="font-size:26px">Non ho sentito niente</h3><div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="vagain">Riprova</button></div>`); } };
+  try { rec.start(); } catch { toast('Microfono occupato, riprova'); }
+}
 
 /* ---------- immagine del risultato ---------- */
 const shotName = (m, pk) => `${pk ? 'formazioni' : 'risultato'}-${ymd(m.dt)}.png`;
@@ -1073,7 +1204,7 @@ function shareText(m) {
 async function resultImage(m) {
   try { await Promise.all(['800 100px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 30px Barlow', '500 30px Barlow'].map(f => document.fonts.load(f))); } catch {}
   const st = mStats(m), SR = [['a','Assist'],['y','Cartellini gialli'],['r','Cartellini rossi'],['n','Giocatori']].filter(([k]) => k !== 'r' || st.T.A.r + st.T.B.r);
-  const nG = Math.min(7, Math.max(1, ...['A','B'].map(t => m.goals.filter(q => sideOf(m, q.p) === t).length + (m.goals.filter(q => sideOf(m, q.p) === t).length > 7 ? 1 : 0))));
+  const nG = Math.min(7, Math.max(1, ...['A','B'].map(t => m.goals.filter(q => gs(m, q) === t).length + (m.goals.filter(q => gs(m, q) === t).length > 7 ? 1 : 0))));
   const yS = 840 + nG * 50 + 30, yM = yS + 110 + SR.length * 64 + 20;
   const W = 1080, Hh = Math.max(1350, yM + 150), cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
   const x = cv.getContext('2d'), s = score(m), g = grp(m.g), w = mvp(m);
@@ -1100,11 +1231,12 @@ async function resultImage(m) {
   x.fillStyle = '#ffffff22'; x.fillRect(80, 710, W - 160, 2);
   x.fillStyle = '#a0a6b1'; x.font = BC(700, 34); x.fillText('MARCATORI', W / 2, 775);
   const col = (t, ax, al) => {
-    const gl = m.goals.filter(q => sideOf(m, q.p) === t), max = 7;
+    const gl = m.goals.filter(q => gs(m, q) === t), max = 7;
     x.textAlign = al;
     gl.slice(0, max).forEach((q, i) => {
       x.fillStyle = '#fff'; x.font = BA(600, 34);
-      x.fillText(fit(al === 'left' ? `${q.m}'  ${pl(q.p).n}` : `${pl(q.p).n}  ${q.m}'`, 430), ax, 840 + i * 50);
+      const who = pl(q.p).n + (q.o ? ' (aut.)' : '');
+      x.fillText(fit(al === 'left' ? `${q.m}'  ${who}` : `${who}  ${q.m}'`, 430), ax, 840 + i * 50);
     });
     if (gl.length > max) { x.fillStyle = '#a0a6b1'; x.font = BA(500, 30); x.fillText(`e altri ${gl.length - max}`, ax, 840 + max * 50); }
     if (!gl.length) { x.fillStyle = '#5b606a'; x.font = BA(500, 34); x.fillText('—', ax, 840); }

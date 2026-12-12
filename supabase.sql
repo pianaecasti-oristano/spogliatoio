@@ -301,3 +301,7 @@ begin
 end $$;
 revoke all on function public.set_skills from public, anon;
 grant execute on function public.set_skills to authenticated;
+
+-- ---------- aggiornamento: autogol (dicembre 2026) ----------
+-- autogol: player_id è chi l'ha fatto, il punto va alla squadra avversaria
+alter table public.events add column if not exists own boolean not null default false;
