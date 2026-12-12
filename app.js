@@ -175,7 +175,7 @@ function vAuth() {
       <div><label for="ap">Password</label><input id="ap" type="password" required minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}"></div>
       ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
       <button class="btn" style="width:100%" ${busy ? 'disabled' : ''}>${busy ? 'Un attimo…' : up ? 'Crea account' : 'Accedi'}</button>
-      ${up ? '' : '<button type="button" class="linkbtn" data-act="amode" data-v="reset">Password dimenticata?</button>'}
+      ${up ? '' : '<p class="small mut" style="text-align:center">Password dimenticata? Chiedi all\'admin del tuo gruppo.</p>'}
     </form></div>`;
 }
 function vNewPass() {
