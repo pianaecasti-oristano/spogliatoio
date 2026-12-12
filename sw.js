@@ -1,5 +1,5 @@
 // Cache dell'app per aprirla veloce e anche con poca rete. Cambia VERSION a ogni aggiornamento.
-const VERSION = 'spogliatoio-v4';
+const VERSION = 'spogliatoio-v5';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
