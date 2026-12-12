@@ -454,3 +454,30 @@ begin
 end $$;
 revoke all on function public.push_reminders from public, anon, authenticated;
 select cron.schedule('spogliatoio-promemoria', '*/10 * * * *', 'select public.push_reminders()');
+
+-- ---------- aggiornamento: campi con posizione e servizi (dicembre 2026) ----------
+create table if not exists public.fields (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  name text not null check (length(name) between 1 and 60),
+  address text not null default '' check (length(address) <= 200),
+  lat double precision check (lat between -90 and 90),
+  lng double precision check (lng between -180 and 180),
+  services text[] not null default '{}',
+  phone text not null default '' check (length(phone) <= 30),
+  notes text not null default '' check (length(notes) <= 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists fields_group_idx on public.fields(group_id);
+alter table public.fields enable row level security;
+drop policy if exists fields_read on public.fields;
+create policy fields_read on public.fields for select to authenticated using (is_member(group_id));
+drop policy if exists fields_admin on public.fields;
+create policy fields_admin on public.fields for all to authenticated using (is_admin(group_id)) with check (is_admin(group_id));
+alter table public.matches add column if not exists field_id uuid references public.fields(id) on delete set null;
+-- i campi già scritti nelle partite diventano campi da completare con la posizione
+insert into public.fields(group_id, name)
+select distinct m.group_id, trim(m.location) from public.matches m
+where trim(m.location) <> '' and not exists (select 1 from public.fields f where f.group_id = m.group_id and lower(f.name) = lower(trim(m.location)));
+update public.matches m set field_id = f.id from public.fields f
+where m.field_id is null and f.group_id = m.group_id and lower(f.name) = lower(trim(m.location));
