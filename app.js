@@ -54,6 +54,8 @@ const defTab = m => m.st === 'done' ? 'tab' : m.cs ? 'live' : 'conv';
 const pct = s => s.pr ? Math.round(s.w / s.pr * 100) : 0;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
+// giocatori in ordine di presenze (partite concluse giocate), poi per nome
+const byPres = (ids, gid) => { const pr = Object.fromEntries(ids.map(p => [p, stats(p, gid).pr])); return ids.slice().sort((a, b) => pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n)); };
 function stats(pid, gid) {
   const s = {pr:0, g:0, a:0, mvp:0, w:0, d:0, l:0};
   if (!pid) return s;
@@ -226,7 +228,7 @@ function vGroup(id) {
     <div class="card"><table class="rk"><thead><tr><th>Giocatore</th><th>Gol</th><th>Ass.</th><th>MVP</th><th>Pres.</th><th title="Vittorie, pareggi, sconfitte">V-P-S</th><th>% V</th></tr></thead><tbody>
     ${rk.map((r, i) => `<tr><td><span class="row" style="flex-wrap:nowrap;gap:8px"><span class="mut small" style="width:16px">${i + 1}</span>${nm(r.p)}${r.p === me ? ' <span class="pill">tu</span>' : ''}</span></td><td>${rks === 'g' ? `<b>${r.g}</b>` : r.g}</td><td>${r.a}</td><td>${r.mvp}</td><td>${r.pr}</td><td class="mut">${r.w}-${r.d}-${r.l}</td><td>${rks === 'w' ? `<b>${pct(r)}%</b>` : pct(r) + '%'}</td></tr>`).join('')}
     </tbody></table></div>
-    <h2>Rosa · ${g.pl.length}</h2><div class="card"><div class="chips">${g.pl.map(p => {
+    <h2>Rosa · ${g.pl.length}</h2>${rk.some(r => r.pr) ? '<p class="small mut" style="margin:-4px 0 8px">In ordine di presenze: chi ha giocato di più è in cima.</p>' : ''}<div class="card"><div class="chips">${byPres(g.pl, id).map(p => {
       const x = pl(p);
       return `<${adm ? `button data-act="editp" data-p="${p}"` : 'span'} class="chip ${adm ? 'btnlike' : ''}">${av(p)}${nm(p)}${x.pos !== 'J' ? `<span class="ps" title="${posName(x.pos)}">${x.pos}</span>` : ''}${x.adm ? '<span class="tag">admin</span>' : ''}${!x.uid ? '<span class="tag" title="Non ha ancora aperto il link d\'invito">senza account</span>' : ''}</${adm ? 'button' : 'span'}>`;
     }).join('')}</div>
@@ -255,7 +257,8 @@ function tConv(m) {
         <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
         <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
   };
-  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || ['present','pending','absent'].indexOf(m.cu[a]) - ['present','pending','absent'].indexOf(m.cu[b]) || pl(a).n.localeCompare(pl(b).n));
+  const pr = Object.fromEntries(Object.keys(m.cu).map(p => [p, stats(p, m.g).pr]));
+  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || ['present','pending','absent'].indexOf(m.cu[a]) - ['present','pending','absent'].indexOf(m.cu[b]) || pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n));
   const need = m.fmt * 2;
   return `<h2>Chi c'è</h2><div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.n} assenti · ${c.w} in attesa</span></div>
@@ -274,7 +277,7 @@ function chip(p, drag) {
 
 function tSq(m) {
   const pres = Object.keys(m.cu).filter(p => m.cu[p] === 'present');
-  const free = pres.filter(p => !sideOf(m, p));
+  const free = byPres(pres.filter(p => !sideOf(m, p)), m.g);
   const ed = isAdm(m.g) && m.st !== 'done';
   const f = t => m[t].p.reduce((s, p) => s + pl(p).r, 0);
   const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed ? 'tap' : ''}" data-zone="${k}">
@@ -337,7 +340,8 @@ function tForm(m) {
     </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin può cambiare modulo e colori.</p>`}
     ${pitch(m, ed)}
     ${ed ? '<p class="small mut" style="margin-top:8px">Tocca due giocatori della stessa squadra per scambiarli di posizione. Il primo della lista va in porta.</p>' : ''}
-    ${['A','B'].map(t => bench(t) ? `<p class="small" style="margin-top:6px"><b>Panchina ${colName(m[t].c)}:</b> ${bench(t)}</p>` : '').join('')}`;
+    ${['A','B'].map(t => bench(t) ? `<p class="small" style="margin-top:6px"><b>Panchina ${colName(m[t].c)}:</b> ${bench(t)}</p>` : '').join('')}
+    ${m.A.p.length + m.B.p.length ? `<button class="btn" style="margin-top:14px;width:100%" data-act="shot" data-k="pitch" data-m="${m.id}">Condividi il campetto</button>` : ''}`;
 }
 
 const BALL = `<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#14161b" stroke-width="1.6"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z" fill="#14161b"/></svg>`;
@@ -391,6 +395,29 @@ function keepTxt(m) {
   return `🧤 Prossimo cambio portiere tra <b>${clock(left)}</b>`;
 }
 
+function mStats(m) {
+  const T = {A:{g:0, a:0, y:0, r:0, n:m.A.p.length, f:0}, B:{g:0, a:0, y:0, r:0, n:m.B.p.length, f:0}}, t = tally(m);
+  const ps = [...m.A.p, ...m.B.p].map(p => ({p, s:sideOf(m, p), g:0, a:0, y:0, r:0, v:t[p] || 0}));
+  const by = Object.fromEntries(ps.map(x => [x.p, x]));
+  ['A','B'].forEach(k => T[k].f = m[k].p.reduce((s, p) => s + pl(p).r, 0));
+  m.goals.forEach(g => { const x = by[g.p]; if (x) { x.g++; T[x.s].g++; } if (g.a && by[g.a]) { by[g.a].a++; T[by[g.a].s].a++; } });
+  m.cards.forEach(c => { const x = by[c.p]; if (x) { x[c.k]++; T[x.s][c.k]++; } });
+  ps.sort((a, b) => (b.g * 2 + b.a) - (a.g * 2 + a.a) || b.v - a.v || pl(a.p).n.localeCompare(pl(b.p).n));
+  return {T, ps};
+}
+const ROWS = [['g','Gol'],['a','Assist'],['y','Cartellini gialli'],['r','Cartellini rossi'],['n','Giocatori in campo'],['f','Forza (somma livelli)']];
+function tStats(m) {
+  const {T, ps} = mStats(m);
+  return `<h2>Statistiche della partita</h2><div class="card">
+    <div class="row" style="justify-content:space-between;font-weight:700"><span>${tdot(m.A.c)} ${colName(m.A.c)}</span><span>${colName(m.B.c)} ${tdot(m.B.c)}</span></div>
+    ${ROWS.map(([k, l]) => { const a = T.A[k], b = T.B[k], tot = a + b || 1; return `<div class="cmp"><b>${a}</b><span>${l}</span><b>${b}</b>
+      <div class="cbars"><div class="cbar"><i style="width:${a / tot * 100}%;background:${m.A.c}"></i></div><div class="cbar r"><i style="width:${b / tot * 100}%;background:${m.B.c}"></i></div></div></div>`; }).join('')}
+  </div>
+  <div class="card" style="margin-top:10px"><table class="rk"><thead><tr><th>Giocatore</th><th>Gol</th><th>Ass.</th><th title="Cartellini">Cart.</th><th title="Voti MVP">Voti</th></tr></thead><tbody>
+    ${ps.map(x => `<tr><td><span class="row" style="flex-wrap:nowrap;gap:6px">${tdot(m[x.s].c)}${nm(x.p)}${mvp(m) === x.p ? ' <span class="pill" style="color:var(--gold)">MVP</span>' : ''}</span></td><td>${x.g ? `<b>${x.g}</b>` : 0}</td><td>${x.a}</td><td>${x.y || x.r ? `${x.y ? `<span class="crd sm" style="background:#ffc61a"></span>${x.y > 1 ? x.y : ''}` : ''}${x.r ? `<span class="crd sm" style="background:#d6223a"></span>${x.r > 1 ? x.r : ''}` : ''}` : '–'}</td><td>${x.v}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+
 function tTab(m) {
   const ed = isAdm(m.g), ev = evs(m);
   const has = m.A.p.length + m.B.p.length > 0;
@@ -399,6 +426,7 @@ function tTab(m) {
     ${m.st === 'done' && has ? `<button class="btn" style="margin-top:14px;width:100%" data-act="shot" data-m="${m.id}">Condividi il risultato</button>` : ''}</div>`;
   if (!has) return h + '<p class="card empty" style="margin-top:10px">Componi prima le squadre per compilare il tabellino.</p>';
   h += evList(m, ed);
+  if (m.st === 'done') h += tStats(m);
   if (ed) {
     h += `<h2>Aggiungi evento</h2><form class="card" id="evf" data-m="${m.id}">
       <div class="seg" style="margin-bottom:12px"><button type="button" class="${evk === 'g' ? 'on' : ''}" data-act="evk" data-k="g" style="flex:1">Gol</button><button type="button" class="${evk === 'c' ? 'on' : ''}" data-act="evk" data-k="c" style="flex:1">Cartellino</button></div>
@@ -632,18 +660,19 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'shot') {
     b.disabled = true;
-    const url = await resultImage(m);
+    const pk = b.dataset.k === 'pitch', name = shotName(m, pk);
+    const url = pk ? pitchImage(m) : await resultImage(m);
     b.disabled = false;
-    shot = {m: m.id, url, file: new File([await (await fetch(url)).blob()], shotName(m), {type: 'image/png'})};
-    modal(`<h3 style="font-size:26px">Risultato da condividere</h3>
+    shot = {m: m.id, url, pk, file: new File([await (await fetch(url)).blob()], name, {type: 'image/png'})};
+    modal(`<h3 style="font-size:26px">${pk ? 'Campetto da condividere' : 'Risultato da condividere'}</h3>
       <img class="shot" src="${url}" alt="Immagine del risultato">
-      <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ghost" href="${url}" download="${shotName(m)}">Scarica</a><button class="btn sp" data-act="shot2">Condividi</button></div>`);
+      <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ghost" href="${url}" download="${name}">Scarica</a><button class="btn sp" data-act="shot2">Condividi</button></div>`);
   }
   else if (a === 'shot2') {
     const mm = mt(shot?.m); if (!mm) return;
     const file = shot.file;
-    if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], text: shareText(mm)}); } catch {} }
-    else { const l = document.createElement('a'); l.href = shot.url; l.download = shotName(mm); l.click(); toast('Immagine scaricata: allegala nel gruppo WhatsApp'); }
+    if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], text: shot.pk ? pitchText(mm) : shareText(mm)}); } catch {} }
+    else { const l = document.createElement('a'); l.href = shot.url; l.download = file.name; l.click(); toast('Immagine scaricata: allegala nel gruppo WhatsApp'); }
   }
   else if (a === 'pos') { const w = document.getElementById('ppos'); w.dataset.v = b.dataset.v; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
 
@@ -896,14 +925,64 @@ setInterval(() => {
 }, 1000);
 
 /* ---------- immagine del risultato ---------- */
-const shotName = m => `risultato-${ymd(m.dt)}.png`;
+const shotName = (m, pk) => `${pk ? 'formazioni' : 'risultato'}-${ymd(m.dt)}.png`;
+const pitchText = m => `${grp(m.g)?.n || 'Calcetto'}, ${fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})} alle ${hm(m.dt)}${m.loc ? ', ' + m.loc : ''}: ecco le squadre`;
+function pitchImage(m) {
+  const W = 1080, S = 2.4, PW = 300 * S, PH = 460 * S, top = 250, Hh = top + PH + 170;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const x = cv.getContext('2d'), g = grp(m.g), ox = (W - PW) / 2;
+  const BC = (wt, px) => `${wt} ${px}px "Barlow Condensed", Barlow, sans-serif`, BA = (wt, px) => `${wt} ${px}px Barlow, sans-serif`;
+  const fit = (t, max) => { t = String(t); if (x.measureText(t).width <= max) return t; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+  x.fillStyle = '#14161b'; x.fillRect(0, 0, W, Hh);
+  x.fillStyle = '#ff5b14'; x.fillRect(0, 0, W, 16);
+  x.textAlign = 'left'; x.font = BC(800, 40); x.fillText('SPOGLIATOIO · FORMAZIONI', 80, 100);
+  x.fillStyle = '#fff'; x.font = BC(800, 72); x.fillText(fit(g?.n || 'Calcetto', W - 160), 80, 175);
+  const when = fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'});
+  x.fillStyle = '#a0a6b1'; x.font = BA(500, 32);
+  x.fillText(fit(when.charAt(0).toUpperCase() + when.slice(1) + ' · ' + hm(m.dt) + (m.loc ? ' · ' + m.loc : ''), W - 160), 80, 225);
+  // campo
+  x.save(); x.translate(ox, top); x.scale(S, S);
+  for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#1d8048' : '#22904f'; x.fillRect(0, i * 57.5, 300, 57.5); }
+  x.strokeStyle = '#ffffffc0'; x.lineWidth = 2;
+  x.strokeRect(12, 12, 276, 436); x.beginPath(); x.moveTo(12, 230); x.lineTo(288, 230); x.stroke();
+  x.beginPath(); x.arc(150, 230, 38, 0, Math.PI * 2); x.stroke();
+  x.beginPath(); x.moveTo(85, 12); x.lineTo(85, 38); x.arc(150, 38, 65, Math.PI, 0, true); x.lineTo(215, 12); x.stroke();
+  x.beginPath(); x.moveTo(85, 448); x.lineTo(85, 422); x.arc(150, 422, 65, Math.PI, 0); x.lineTo(215, 448); x.stroke();
+  x.strokeRect(125, 4, 50, 8); x.strokeRect(125, 448, 50, 8);
+  x.restore();
+  ['A','B'].forEach(t => {
+    const tm = m[t], tc = light(tm.c) ? '#14161b' : '#fff';
+    slots(tm.f, t).forEach(([sx, sy], i) => {
+      const p = tm.p[i]; if (!p) return;
+      const cx = ox + sx * S, cy = top + sy * S;
+      x.beginPath(); x.arc(cx, cy, 38, 0, Math.PI * 2); x.fillStyle = tm.c; x.fill(); x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke();
+      x.textAlign = 'center'; x.fillStyle = tc; x.font = BC(800, 32); x.fillText(i === 0 ? 'P' : pl(p).n.slice(0, 2).toUpperCase(), cx, cy + 13);
+      x.font = BA(700, 26); const nmw = fit(pl(p).n, 220), w = x.measureText(nmw).width + 20;
+      x.fillStyle = '#000000a0'; x.beginPath(); x.roundRect ? x.roundRect(cx - w / 2, cy + 42, w, 34, 9) : x.rect(cx - w / 2, cy + 42, w, 34); x.fill();
+      x.fillStyle = '#fff'; x.fillText(nmw, cx, cy + 68);
+    });
+  });
+  // squadre e panchine
+  const line = (t, y) => {
+    const tm = m[t], bench = tm.p.slice(m.fmt).map(p => pl(p).n).join(', ');
+    x.textAlign = 'left';
+    x.beginPath(); x.arc(96, y - 11, 14, 0, Math.PI * 2); x.fillStyle = tm.c; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
+    x.fillStyle = '#fff'; x.font = BC(700, 38); const lab = `${colName(tm.c).toUpperCase()} · ${tm.f}`; x.fillText(lab, 124, y);
+    if (bench) { const lw = x.measureText(lab).width; x.fillStyle = '#a0a6b1'; x.font = BA(500, 28); x.fillText(fit('Panchina: ' + bench, W - 200 - lw), 150 + lw, y); }
+  };
+  line('B', top + PH + 70); line('A', top + PH + 130);
+  return cv.toDataURL('image/png');
+}
 function shareText(m) {
   const s = score(m);
   return `${grp(m.g)?.n || 'Calcetto'}, ${fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})}: ${colName(m.A.c)} ${s.a}–${s.b} ${colName(m.B.c)}`;
 }
 async function resultImage(m) {
   try { await Promise.all(['800 100px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 30px Barlow', '500 30px Barlow'].map(f => document.fonts.load(f))); } catch {}
-  const W = 1080, Hh = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const st = mStats(m), SR = [['a','Assist'],['y','Cartellini gialli'],['r','Cartellini rossi'],['n','Giocatori']].filter(([k]) => k !== 'r' || st.T.A.r + st.T.B.r);
+  const nG = Math.min(7, Math.max(1, ...['A','B'].map(t => m.goals.filter(q => sideOf(m, q.p) === t).length + (m.goals.filter(q => sideOf(m, q.p) === t).length > 7 ? 1 : 0))));
+  const yS = 840 + nG * 50 + 30, yM = yS + 110 + SR.length * 64 + 20;
+  const W = 1080, Hh = Math.max(1350, yM + 150), cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
   const x = cv.getContext('2d'), s = score(m), g = grp(m.g), w = mvp(m);
   const BC = (wt, px) => `${wt} ${px}px "Barlow Condensed", Barlow, sans-serif`, BA = (wt, px) => `${wt} ${px}px Barlow, sans-serif`;
   const fit = (t, max) => { t = String(t); if (x.measureText(t).width <= max) return t; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
@@ -938,11 +1017,23 @@ async function resultImage(m) {
     if (!gl.length) { x.fillStyle = '#5b606a'; x.font = BA(500, 34); x.fillText('—', ax, 840); }
   };
   col('A', 80, 'left'); col('B', W - 80, 'right');
+  // statistiche a confronto
+  x.textAlign = 'center';
+  x.fillStyle = '#ffffff22'; x.fillRect(80, yS, W - 160, 2);
+  x.fillStyle = '#a0a6b1'; x.font = BC(700, 34); x.fillText('STATISTICHE', W / 2, yS + 65);
+  SR.forEach(([k, l], i) => {
+    const y = yS + 130 + i * 64, a = st.T.A[k], b = st.T.B[k], tot = a + b || 1, bw = 330;
+    x.font = BC(800, 44); x.fillStyle = '#fff'; x.textAlign = 'left'; x.fillText(String(a), 80, y); x.textAlign = 'right'; x.fillText(String(b), W - 80, y);
+    x.textAlign = 'center'; x.font = BA(500, 28); x.fillStyle = '#c9ccd3'; x.fillText(l, W / 2, y - 8);
+    x.fillStyle = '#ffffff14'; x.fillRect(W / 2 - bw - 10, y + 6, bw, 10); x.fillRect(W / 2 + 10, y + 6, bw, 10);
+    x.fillStyle = m.A.c; x.fillRect(W / 2 - 10 - bw * a / tot, y + 6, bw * a / tot, 10);
+    x.fillStyle = m.B.c; x.fillRect(W / 2 + 10, y + 6, bw * b / tot, 10);
+  });
   x.textAlign = 'center';
   if (w) {
-    x.fillStyle = '#23262e'; x.beginPath(); x.roundRect ? x.roundRect(80, 1200, W - 160, 96, 24) : x.rect(80, 1200, W - 160, 96); x.fill();
-    x.fillStyle = '#e8a800'; x.font = BC(800, 46); x.fillText(fit(`★ MVP  ${pl(w).n.toUpperCase()}`, W - 220), W / 2, 1264);
-  } else if (!closed(m)) { x.fillStyle = '#a0a6b1'; x.font = BA(500, 30); x.fillText('Voto del migliore in campo in corso', W / 2, 1262); }
+    x.fillStyle = '#23262e'; x.beginPath(); x.roundRect ? x.roundRect(80, yM, W - 160, 96, 24) : x.rect(80, yM, W - 160, 96); x.fill();
+    x.fillStyle = '#e8a800'; x.font = BC(800, 46); x.fillText(fit(`★ MVP  ${pl(w).n.toUpperCase()}`, W - 220), W / 2, yM + 64);
+  } else if (!closed(m)) { x.fillStyle = '#a0a6b1'; x.font = BA(500, 30); x.fillText('Voto del migliore in campo in corso', W / 2, yM + 62); }
   return cv.toDataURL('image/png');
 }
 

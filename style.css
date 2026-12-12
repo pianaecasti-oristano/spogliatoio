@@ -166,3 +166,12 @@ table.rk th,table.rk td{padding-inline:3px}
 .shot{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:12px;margin-top:12px;background:#14161b}
 .chip{position:relative}
 .chip .ps{position:absolute;left:24px;top:1px;width:15px;height:15px;font-size:10px;border:1px solid var(--card);margin:0}
+.cmp{display:grid;grid-template-columns:auto 1fr auto;column-gap:10px;row-gap:4px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.cmp:nth-child(2){border-top:0}
+.cmp>b{font:800 22px "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.cmp>span{text-align:center;font-size:14px;color:var(--mut)}
+.cbars{grid-column:1/-1;display:flex;gap:6px}
+.cbar{flex:1;height:6px;background:var(--soft);border-radius:99px;overflow:hidden;display:flex;justify-content:flex-end}
+.cbar.r{justify-content:flex-start}
+.cbar i{display:block;height:100%}
+.crd.sm{display:inline-block;width:10px;height:14px;vertical-align:-2px;margin-right:2px}
