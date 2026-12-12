@@ -73,7 +73,7 @@ function stats(pid, gid) {
 }
 
 /* ---------- messaggi ---------- */
-let tt;
+let tt, back = null;
 function toast(msg) {
   const t = document.getElementById('toast');
   document.getElementById('tmsg').textContent = msg;
@@ -140,7 +140,7 @@ function matchCard(m) {
   else right = `<span class="pill sp ${m.cu[me] === 'pending' ? 'on' : ''}">${m.cu[me] === 'pending' ? 'Rispondi' : c.y + '/' + Object.keys(m.cu).length + ' presenti'}</span>`;
   return `<a class="card mc" href="#m-${m.id}">
     <span class="cal"><b>${d.getDate()}</b><span>${fmtD(m.dt, {month:'short'})}</span></span>
-    <span style="flex:1"><span class="t">${esc(g?.n)}</span><br><span class="s">${fmtD(m.dt, {weekday:'long'})} · ${hm(m.dt)} · ${esc(m.loc)}</span></span>
+    <span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'long'})))} · ${hm(m.dt)}</span><br><span class="s">${G.length > 1 ? esc(g?.n) + ' · ' : ''}${esc(m.loc)}</span></span>
     ${right}</a>`;
 }
 
@@ -178,68 +178,133 @@ function vJoin() {
     <button class="btn" style="width:100%" data-act="join" data-p="">Entra come ${esc(myName())}</button>`;
 }
 
-function vHome() {
-  const up = M.filter(m => m.st === 'sched' && m.cu[meIn(m.g)] && m.dt > Date.now() - 6 * H).sort((a, b) => a.dt - b.dt);
-  const nx = up[0];
-  hd(`<div class="hero"><div class="kick">Ciao ${esc(myName())}</div><h1>${nx ? 'La prossima partita' : 'I tuoi gruppi'}</h1></div>`);
+/* ---------- gruppo corrente ---------- */
+let cg = localStorage.getItem('cg') || null;
+const curG = () => grp(cg) || G[0] || null;
+const setG = id => { cg = id; try { localStorage.setItem('cg', id); } catch {} };
+function gHead(g, title, sub) {
+  hd(`<div class="hero">${g ? `<button class="gsw" data-act="gsw"><span class="gi xs" style="background:${g.c}">${esc(g.n[0])}</span>${esc(g.n)}${G.length > 1 ? ' <span aria-hidden="true">▾</span>' : ''}</button>` : ''}<h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`);
+}
+const noGroup = () => `<div class="card empty" style="margin-top:18px">Non sei ancora in nessun gruppo.<br>Creane uno, oppure chiedi a un amico il link d'invito del suo.</div>
+  <button class="btn" style="margin-top:12px;width:100%" data-act="newg">+ Crea un gruppo</button>`;
+
+/* ---------- Partite ---------- */
+function vMatches() {
+  const g = curG();
+  if (!g) { gHead(null, `Ciao ${esc(myName())}`); return noGroup(); }
+  const adm = isAdm(g.id), ms = M.filter(m => m.g === g.id).sort((a, b) => a.dt - b.dt);
+  const up = ms.filter(m => m.st === 'sched'), nx = up.find(m => m.dt > Date.now() - 6 * H) || up[0];
+  gHead(g, nx ? 'La prossima partita' : 'Partite');
   let h = '';
   if (nx) {
     const me = meIn(nx.g), r = nx.cu[me], c = counts(nx);
     h += `<section class="next">
       <svg width="200" height="200" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#fff" stroke-width="5"/><path d="M50 30l14 10-5 17H41l-5-17z" fill="#fff"/><path d="M50 30V8M64 40l20-8M59 57l12 18M41 57L29 75M36 40l-20-8" stroke="#fff" stroke-width="4"/></svg>
-      <div class="small" style="font-weight:600">${esc(grp(nx.g).n)}</div>
+      <div class="small" style="font-weight:600">${nx.cs ? '● In diretta' : esc(nx.loc)}</div>
       <div class="big">${esc(day(nx.dt))} · ${hm(nx.dt)}</div>
-      <div class="small">${esc(nx.loc)} · ${c.y} presenti, ${c.w} in attesa</div>
+      <div class="small">${c.y} presenti, ${c.w} in attesa</div>
       <div class="row" style="margin-top:14px">
-        <button class="btn ${r === 'present' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="present">${r === 'present' ? 'Ci sono ✓' : 'Ci sono'}</button>
-        <button class="btn ghost ${r === 'absent' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="absent">Non posso</button>
+        ${me ? `<button class="btn ${r === 'present' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="present">${r === 'present' ? 'Ci sono ✓' : 'Ci sono'}</button>
+        <button class="btn ghost ${r === 'absent' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="absent">Non posso</button>` : ''}
         <a class="btn ghost sp" href="#m-${nx.id}">Apri</a>
       </div></section>`;
   }
-  h += `<div class="row"><h2>${nx ? 'I tuoi gruppi' : ''}</h2><button class="btn sm ${G.length ? 'ghost' : ''} sp" data-act="newg" style="margin-top:18px">+ Nuovo gruppo</button></div><div class="stack">`;
-  h += G.map(g => {
-    const n = M.filter(m => m.g === g.id && m.st === 'sched').length;
-    return `<a class="card grp" href="#g-${g.id}" style="text-decoration:none;color:inherit"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
-      <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>
-      <span class="pill">${n ? n + ' in arrivo' : 'nessuna partita'}</span></a>`;
-  }).join('') || `<div class="card empty">Non sei ancora in nessun gruppo.<br>Creane uno, oppure chiedi a un amico il link d'invito del suo.</div>`;
-  h += `</div>`;
-  if (up.length > 1) h += `<h2>Altre partite in programma</h2><div class="stack">${up.slice(1).map(matchCard).join('')}</div>`;
+  const rest = up.filter(m => m !== nx);
+  h += `<div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
+    <div class="stack">${rest.map(matchCard).join('') || `<p class="card empty">${nx ? 'Nessun\'altra partita in programma.' : 'Nessuna partita in programma.'}</p>`}</div>`;
+  const q = hf.q.trim().toLowerCase();
+  const dn = ms.filter(m => m.st === 'done' && (!q || [...m.A.p, ...m.B.p].some(p => pl(p).n.toLowerCase().includes(q)))).reverse();
+  h += `<h2>Giocate</h2>${ms.some(m => m.st === 'done') ? `<input id="hq" type="search" placeholder="Cerca le partite di un giocatore" value="${esc(hf.q)}" autocomplete="off" aria-label="Cerca per giocatore" style="margin-bottom:10px">` : ''}
+    <div class="stack">${dn.map(m => {
+      const s = score(m), w = mvp(m), sc = {};
+      m.goals.forEach(x => sc[x.p] = (sc[x.p] || 0) + 1);
+      return `<a class="card" href="#m-${m.id}" style="display:block;text-decoration:none;color:inherit">
+        <div class="row" style="flex-wrap:nowrap"><div><b>${esc(cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})))}</b><br><span class="small mut">${esc(m.loc)}</span></div><span class="score">${tdot(m.A.c)}${s.a}–${s.b}${tdot(m.B.c)}</span></div>
+        <p class="small" style="margin-top:8px"><span class="mut">Gol:</span> ${Object.entries(sc).map(([p, n]) => nm(p) + (n > 1 ? ' ×' + n : '')).join(', ') || 'nessuno'}</p>
+        <p class="small"><span class="mut">MVP:</span> ${w ? `<b>${nm(w)}</b>` : closed(m) ? 'nessuno' : 'voto in corso'}</p></a>`;
+    }).join('') || `<p class="card empty">${q ? 'Nessuna partita trovata.' : 'Ancora nessuna partita giocata.'}</p>`}</div>`;
   return h;
 }
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-function vGroup(id) {
-  const g = grp(id); if (!g) return vHome();
-  const adm = isAdm(id), me = meIn(id);
-  const ms = M.filter(m => m.g === id).sort((a, b) => a.dt - b.dt);
-  const up = ms.filter(m => m.st === 'sched'), dn = ms.filter(m => m.st === 'done').reverse();
-  hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span><div><h1>${esc(g.n)}</h1></div></div>${g.d ? `<p>${esc(g.d)}</p>` : ''}</div>`);
-  const rk = g.pl.map(p => ({p, ...stats(p, id)})).sort(rks === 'w'
-    ? (a, b) => pct(b) - pct(a) || b.w - a.w || b.pr - a.pr
-    : (a, b) => b.g - a.g || b.mvp - a.mvp || b.a - a.a);
-  return `<h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo.</p>
+/* ---------- Giocatori ---------- */
+function vPlayers() {
+  const g = curG();
+  if (!g) { gHead(null, 'Giocatori'); return noGroup(); }
+  const adm = isAdm(g.id), me = meIn(g.id), list = byPres(g.pl, g.id);
+  gHead(g, 'Giocatori', `${g.pl.length} in rosa${g.d ? ' · ' + esc(g.d) : ''}`);
+  return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
+      const x = pl(p), s = stats(p, g.id);
+      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${p === me ? ' <span class="pill">tu</span>' : ''}<br>
+        <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
+        <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
+    }).join('') || '<p class="empty">Nessun giocatore.</p>'}
+    ${adm ? `<form class="row" id="addp" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
+    <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>
+    <h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo. Chi è "senza account" può prendersi il suo nome.</p>
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
-      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Spogliatoio: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
-    <div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
-    <div class="stack">${up.map(matchCard).join('') || '<p class="card empty">Nessuna partita in programma.</p>'}</div>
-    <h2>Concluse</h2><div class="stack">${dn.map(matchCard).join('') || '<p class="card empty">Ancora nessuna partita giocata.</p>'}</div>
-    <div class="row"><h2>Classifica del gruppo</h2><div class="seg sp" style="margin-top:18px" role="group" aria-label="Ordina la classifica">
-      <button class="${rks === 'g' ? 'on' : ''}" data-act="rks" data-v="g">Gol</button><button class="${rks === 'w' ? 'on' : ''}" data-act="rks" data-v="w">Vittorie</button></div></div>
-    <div class="card"><table class="rk"><thead><tr><th>Giocatore</th><th>Gol</th><th>Ass.</th><th>MVP</th><th>Pres.</th><th title="Vittorie, pareggi, sconfitte">V-P-S</th><th>% V</th></tr></thead><tbody>
-    ${rk.map((r, i) => `<tr><td><span class="row" style="flex-wrap:nowrap;gap:8px"><span class="mut small" style="width:16px">${i + 1}</span>${nm(r.p)}${r.p === me ? ' <span class="pill">tu</span>' : ''}</span></td><td>${rks === 'g' ? `<b>${r.g}</b>` : r.g}</td><td>${r.a}</td><td>${r.mvp}</td><td>${r.pr}</td><td class="mut">${r.w}-${r.d}-${r.l}</td><td>${rks === 'w' ? `<b>${pct(r)}%</b>` : pct(r) + '%'}</td></tr>`).join('')}
-    </tbody></table></div>
-    <h2>Rosa · ${g.pl.length}</h2>${rk.some(r => r.pr) ? '<p class="small mut" style="margin:-4px 0 8px">In ordine di presenze: chi ha giocato di più è in cima.</p>' : ''}<div class="card"><div class="chips">${byPres(g.pl, id).map(p => {
-      const x = pl(p);
-      return `<${adm ? `button data-act="editp" data-p="${p}"` : 'span'} class="chip ${adm ? 'btnlike' : ''}">${av(p)}${nm(p)}${x.pos !== 'J' ? `<span class="ps" title="${posName(x.pos)}">${x.pos}</span>` : ''}${x.adm ? '<span class="tag">admin</span>' : ''}${!x.uid ? '<span class="tag" title="Non ha ancora aperto il link d\'invito">senza account</span>' : ''}</${adm ? 'button' : 'span'}>`;
-    }).join('')}</div>
-    ${adm ? `<form class="row" id="addp" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>
-      <p class="small mut" style="margin-top:8px">Tocca un giocatore per cambiare nome, livello, ruolo o renderlo admin. Chi è "senza account" può prendersi il suo nome aprendo il link d'invito.</p>` : '<p class="lock">Solo l\'admin può modificare la rosa.</p>'}</div>
-    ${adm ? `<h2>Gruppo</h2><div class="row"><button class="btn ghost" data-act="editg" data-g="${id}">Modifica nome e descrizione</button></div>` : ''}
-    <p class="note"><button class="btn sm ghost" data-act="leave" data-g="${id}">Esci dal gruppo</button></p>`;
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Spogliatoio: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
+    <h2>Gruppo</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>`;
+}
+
+/* ---------- Statistiche ---------- */
+const RK = [['g','Gol'],['a','Assist'],['mvp','MVP'],['pr','Presenze'],['w','% vittorie']];
+function vStats() {
+  const g = curG();
+  if (!g) { gHead(null, 'Statistiche'); return noGroup(); }
+  const me = meIn(g.id), done = M.filter(m => m.g === g.id && m.st === 'done');
+  const rows = g.pl.map(p => ({p, ...stats(p, g.id)}));
+  const goals = done.reduce((s, m) => s + m.goals.length, 0);
+  gHead(g, 'Statistiche', `${done.length} ${done.length === 1 ? 'partita giocata' : 'partite giocate'}`);
+  if (!done.length) return '<p class="card empty" style="margin-top:18px">Le statistiche compaiono dopo la prima partita conclusa.</p>';
+  const best = (k, f = r => r[k]) => rows.filter(r => f(r) > 0).sort((a, b) => f(b) - f(a) || b.pr - a.pr)[0];
+  const tops = [['Capocannoniere', best('g'), r => `${r.g} gol`], ['Assistman', best('a'), r => `${r.a} assist`], ['Più volte MVP', best('mvp'), r => `${r.mvp} MVP`],
+    ['Più presente', best('pr'), r => `${r.pr} presenze`]];
+  const k = RK.some(x => x[0] === rks) ? rks : 'g';
+  const sorter = {g:(a, b) => b.g - a.g || b.a - a.a, a:(a, b) => b.a - a.a || b.g - a.g, mvp:(a, b) => b.mvp - a.mvp || b.g - a.g, pr:(a, b) => b.pr - a.pr || b.g - a.g, w:(a, b) => pct(b) - pct(a) || b.w - a.w || b.pr - a.pr}[k];
+  rows.sort(sorter);
+  const val = r => k === 'w' ? pct(r) + '%' : r[k];
+  return `<div class="kpis" style="margin-top:18px">
+      <div class="kpi"><b>${done.length}</b><span>Partite</span></div><div class="kpi a"><b>${goals}</b><span>Gol</span></div>
+      <div class="kpi"><b>${(goals / done.length).toFixed(1).replace('.', ',')}</b><span>Gol a partita</span></div><div class="kpi"><b>${g.pl.length}</b><span>Giocatori</span></div></div>
+    <div class="tops">${tops.filter(t => t[1]).map(([l, r, f]) => `<a class="card topc" href="#pl-${r.p}">${av(r.p)}<span><span class="small mut">${l}</span><br><b>${nm(r.p)}</b> <span class="small mut">${f(r)}</span></span></a>`).join('')}</div>
+    <h2>Classifica</h2>
+    <div class="seg scroll" role="group" aria-label="Ordina la classifica">${RK.map(([x, l]) => `<button class="${x === k ? 'on' : ''}" data-act="rks" data-v="${x}">${l}</button>`).join('')}</div>
+    <div class="card plist" style="margin-top:10px">${rows.map((r, i) => `<a class="prow" href="#pl-${r.p}"><span class="rn">${i + 1}</span>${av(r.p)}<span class="pn"><b>${nm(r.p)}</b>${r.p === me ? ' <span class="pill">tu</span>' : ''}<br>
+      <span class="small mut">${r.g} gol · ${r.a} assist · ${r.mvp} MVP · ${r.w}-${r.d}-${r.l}</span></span><span class="pc big"><b>${val(r)}</b></span></a>`).join('')}</div>
+    <p class="note">V-P-S: vittorie, pareggi e sconfitte. Contano solo le partite concluse.</p>`;
+}
+
+/* ---------- Scheda del singolo giocatore ---------- */
+function vPlayer(id) {
+  const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
+  const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
+  hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px">${av(id, 'lg')}<div><div class="kick" style="margin:0">${esc(g?.n)}</div><h1>${nm(id)}</h1>
+    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}</p></div></div></div>`);
+  const ms = M.filter(m => m.g === x.g && m.st === 'done' && sideOf(m, id)).sort((a, b) => b.dt - a.dt);
+  const gpm = s.pr ? (s.g / s.pr).toFixed(2).replace('.', ',') : '0';
+  // serie di risultati
+  const res = m => { const sd = sideOf(m, id), sc = score(m), a = sd === 'A' ? sc.a : sc.b, b = sd === 'A' ? sc.b : sc.a; return a > b ? 'V' : a < b ? 'S' : 'P'; };
+  const form = ms.slice(0, 5).map(res);
+  return `<div class="kpis" style="margin-top:18px">
+      <div class="kpi"><b>${s.pr}</b><span>Presenze</span></div><div class="kpi a"><b>${s.g}</b><span>Gol</span></div>
+      <div class="kpi"><b>${s.a}</b><span>Assist</span></div><div class="kpi"><b style="color:var(--gold)">${s.mvp}</b><span>MVP</span></div></div>
+    <div class="kpis" style="margin-top:8px">
+      <div class="kpi"><b style="color:#169c5a">${s.w}</b><span>Vittorie</span></div><div class="kpi"><b>${s.d}</b><span>Pareggi</span></div>
+      <div class="kpi"><b style="color:#d6223a">${s.l}</b><span>Sconfitte</span></div><div class="kpi a"><b>${pct(s)}%</b><span>Vinte</span></div></div>
+    <div class="card row" style="margin-top:10px;justify-content:space-between"><span><span class="small mut">Gol a partita</span><br><b style="font:800 26px 'Barlow Condensed'">${gpm}</b></span>
+      <span style="text-align:right"><span class="small mut">${form.length > 1 ? `Ultime ${form.length} partite` : 'Ultima partita'}</span><br>${form.map(r => `<span class="res ${r}">${r}</span>`).join('') || '<span class="mut">—</span>'}</span></div>
+    <h2>Partite giocate</h2><div class="stack">${ms.map(m => {
+      const r = res(m), sc = score(m), gl = m.goals.filter(q => q.p === id).length, as = m.goals.filter(q => q.a === id).length;
+      return `<a class="card mc" href="#m-${m.id}"><span class="res ${r} lg">${r}</span><span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'short', day:'numeric', month:'short'})))}</span><br>
+        <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
+        <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
+    }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
+    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}`;
 }
 
 function vMatch(id) {
-  const m = mt(id); if (!m) return loaded ? vHome() : '';
+  const m = mt(id); if (!m) return loaded ? vMatches() : '';
   const g = grp(m.g), tabs = [['conv','Convocazioni'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','Voto MVP']];
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
   hd(`<div class="hero" style="padding-bottom:14px"><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1>
@@ -459,23 +524,6 @@ function tMvp(m) {
   return h;
 }
 
-function vHistory() {
-  hd(`<div class="hero"><h1>Storico partite</h1><p>Tutte le partite concluse dei tuoi gruppi.</p></div>`);
-  const q = hf.q.trim().toLowerCase();
-  const list = M.filter(m => m.st === 'done' && (!hf.g || m.g === hf.g) && (!q || [...m.A.p, ...m.B.p].some(p => pl(p).n.toLowerCase().includes(q)))).sort((a, b) => b.dt - a.dt);
-  return `<div class="fg" style="margin-top:18px">
-    <div><label for="hg">Gruppo</label><select id="hg"><option value="">Tutti i gruppi</option>${G.map(g => `<option value="${g.id}" ${hf.g === g.id ? 'selected' : ''}>${esc(g.n)}</option>`).join('')}</select></div>
-    <div><label for="hq">Giocatore</label><input id="hq" type="search" placeholder="Cerca un nome" value="${esc(hf.q)}" autocomplete="off"></div></div>
-    <div class="stack" style="margin-top:14px">${list.map(m => {
-      const s = score(m), w = mvp(m), sc = {};
-      m.goals.forEach(g => sc[g.p] = (sc[g.p] || 0) + 1);
-      return `<a class="card" href="#m-${m.id}" style="display:block;text-decoration:none;color:inherit">
-        <div class="row" style="flex-wrap:nowrap"><div><b>${esc(grp(m.g)?.n)}</b><br><span class="small mut">${esc(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))}</span></div><span class="score">${tdot(m.A.c)}${s.a}–${s.b}${tdot(m.B.c)}</span></div>
-        <p class="small" style="margin-top:8px"><span class="mut">Gol:</span> ${Object.entries(sc).map(([p, n]) => nm(p) + (n > 1 ? ' ×' + n : '')).join(', ') || 'nessuno'}</p>
-        <p class="small"><span class="mut">MVP:</span> ${w ? `<b>${nm(w)}</b>` : closed(m) ? 'nessuno' : 'voto in corso'}</p></a>`;
-    }).join('') || '<p class="card empty">Nessuna partita trovata.</p>'}</div>`;
-}
-
 function vProfile() {
   const mine = G.map(g => meIn(g.id)).filter(Boolean);
   const s = mine.reduce((acc, pid) => { const x = stats(pid); for (const k in acc) acc[k] += x[k]; return acc; }, {pr:0, g:0, a:0, mvp:0, w:0, d:0, l:0});
@@ -489,7 +537,11 @@ function vProfile() {
     <div class="kpis" style="margin-top:8px">
       <div class="kpi"><b style="color:#169c5a">${s.w}</b><span>Vittorie</span></div><div class="kpi"><b>${s.d}</b><span>Pareggi</span></div>
       <div class="kpi"><b style="color:#d6223a">${s.l}</b><span>Sconfitte</span></div><div class="kpi a"><b>${pct(s)}%</b><span>Vinte</span></div></div>
-    <h2>Ultime partite giocate</h2><div class="stack">${last.map(matchCard).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
+    <h2>Ultime partite giocate</h2><div class="stack">${last.slice(0, 5).map(matchCard).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
+    <div class="row"><h2>I tuoi gruppi</h2><button class="btn sm ghost sp" data-act="newg" style="margin-top:18px">+ Nuovo gruppo</button></div>
+    <div class="stack">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
+      <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
+    <p class="note" style="margin-top:8px">Per entrare nel gruppo di un amico apri il link d'invito che ti manda.</p>
     ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Spogliatoio alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
       : ios ? '<p class="small">Su iPhone: in Safari tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi a schermata Home</b>.</p>'
       : '<p class="small">Dal menu del browser (i tre puntini) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'}</div>`}
@@ -509,25 +561,31 @@ function render() {
   else if (!user) h = vAuth();
   else if (!loaded) { hd(''); h = '<div class="load">Caricamento…</div>'; }
   else if (r.startsWith('join-')) h = vJoin();
-  else if (r.startsWith('g-')) { h = vGroup(r.slice(2)); gid = r.slice(2); }
   else if (r.startsWith('m-')) { h = vMatch(r.slice(2)); gid = mt(r.slice(2))?.g; }
-  else if (r === 'storico') h = vHistory();
+  else if (r.startsWith('pl-')) { h = vPlayer(r.slice(3)); gid = pl(r.slice(3)).g; }
+  else if (r === 'giocatori') { h = vPlayers(); gid = curG()?.id; }
+  else if (r === 'stats') { h = vStats(); gid = curG()?.id; }
   else if (r === 'profilo') h = vProfile();
-  else h = vHome();
+  else { h = vMatches(); gid = curG()?.id; }
   document.getElementById('app').innerHTML = h;
   nav.hidden = !user;
   syncWake();
   const tb = document.querySelector('.tabs .on');
   if (tb && (tb.offsetLeft + tb.offsetWidth > tb.parentElement.scrollLeft + tb.parentElement.clientWidth || tb.offsetLeft < tb.parentElement.scrollLeft)) tb.parentElement.scrollLeft = tb.offsetLeft - 16;
-  const top = r.startsWith('m-') ? '#g-' + (mt(r.slice(2))?.g || '') : r.startsWith('g-') ? '#home' : null;
+  const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : null;
   document.getElementById('bk').innerHTML = user && top ? `<a class="back" href="${top}" aria-label="Indietro" style="display:grid;place-items:center;text-decoration:none">‹</a>` : '';
   document.getElementById('role').innerHTML = gid && isAdm(gid) ? 'Ruolo: <b>Admin</b>' : gid ? 'Giocatore' : '';
   document.getElementById('role').style.display = gid ? '' : 'none';
-  const sec = r.startsWith('m-') || r.startsWith('g-') ? 'home' : r;
+  const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r;
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.n === sec));
 }
 function go() {
-  const h = decodeURIComponent(location.hash.slice(1)) || 'home';
+  let h = decodeURIComponent(location.hash.slice(1)) || 'home';
+  // vecchi indirizzi: #g-<id> apre quel gruppo, #storico le partite
+  if (h.startsWith('g-')) { setG(h.slice(2)); h = 'home'; history.replaceState(null, '', '#home'); }
+  if (h === 'storico') { h = 'home'; history.replaceState(null, '', '#home'); }
+  if (h.startsWith('m-')) { const m = mt(h.slice(2)); if (m) setG(m.g); }
+  if (h.startsWith('pl-')) { const p = P.find(x => x.id === h.slice(3)); if (p) setG(p.g); back = ['stats', 'giocatori', 'profilo'].includes(route) ? '#' + route : route.startsWith('pl-') ? back : null; }
   if (h !== route) { sel = null; dsel = null; lg = null; document.getElementById('ov').classList.remove('open'); window.scrollTo(0, 0); }
   route = h;
   if (h.startsWith('join-')) {
@@ -612,6 +670,12 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'evk') { evk = b.dataset.k; render(); }
   else if (a === 'rks') { rks = b.dataset.v; render(); }
+  else if (a === 'gsw') {
+    modal(`<h3 style="font-size:26px">Cambia gruppo</h3><div class="stack" style="margin-top:12px">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}" style="background:var(--soft)"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
+      <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : ''}</button>`).join('')}</div>
+      <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="newg">+ Nuovo gruppo</button></div>`);
+  }
+  else if (a === 'pickg') { setG(b.dataset.g); closeModal(); if (route === 'home') render(); else location.hash = 'home'; window.scrollTo(0, 0); }
   else if (a === 'mypos') {
     const v = b.dataset.v; P.forEach(p => { if (p.uid === user.id) p.pos = v; }); render();
     await db(sb.rpc('set_my_pos', {p_pos: v}), `Ruolo preferito: ${posName(v)}`);
