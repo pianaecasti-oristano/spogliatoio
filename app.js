@@ -219,8 +219,11 @@ const setG = id => { cg = id; try { localStorage.setItem('cg', id); } catch {} }
 function gHead(g, title, sub) {
   hd(`<div class="hero">${g ? `<button class="gsw" data-act="gsw"><span class="gi xs" style="background:${g.c}">${esc(g.n[0])}</span>${esc(g.n)}${G.length > 1 ? ' <span aria-hidden="true">▾</span>' : ''}</button>` : ''}<h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`);
 }
-const noGroup = () => `<div class="card empty" style="margin-top:18px">Non sei ancora in nessun gruppo.<br>Creane uno, oppure chiedi a un amico il link d'invito del suo.</div>
-  <button class="btn" style="margin-top:12px;width:100%" data-act="newg">+ Crea un gruppo</button>`;
+const joinForm = () => `<form id="joinf" class="card" style="margin-top:12px"><label for="jl">Hai un link d'invito? Incollalo qui</label>
+  <div class="row" style="flex-wrap:nowrap;margin-top:6px"><input id="jl" placeholder="https://…#join-… oppure il codice" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link d'invito"><button class="btn">Entra</button></div></form>`;
+const noGroup = () => `<div class="card empty" style="margin-top:18px">Non sei ancora in nessun gruppo.<br>Entra con il link d'invito di un amico, oppure crea il tuo gruppo.</div>
+  ${joinForm()}
+  <button class="btn ghost" style="margin-top:12px;width:100%" data-act="newg">+ Crea un gruppo</button>`;
 
 /* ---------- Partite ---------- */
 function vMatches() {
@@ -683,7 +686,7 @@ function vProfile() {
     <div class="row"><h2>I tuoi gruppi</h2><button class="btn sm ghost sp" data-act="newg" style="margin-top:18px">+ Nuovo gruppo</button></div>
     <div class="stack">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
       <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
-    <p class="note" style="margin-top:8px">Per entrare nel gruppo di un amico apri il link d'invito che ti manda.</p>
+    ${joinForm()}
     ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Spogliatoio alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
       : ios ? '<p class="small">Su iPhone: in Safari tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi a schermata Home</b>.</p>'
       : '<p class="small">Dal menu del browser (i tre puntini) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'}</div>`}
@@ -1068,6 +1071,12 @@ document.addEventListener('submit', async e => {
     if (error) authErr = /rate limit/i.test(error.message) ? 'Troppe richieste in poco tempo: riprova tra un\'ora.' : errMsg(error);
     else authInfo = 'Fatto: se l\'email è registrata ti arriva un link. Aprilo da questo telefono.';
     render(); const re = document.getElementById('re'); if (re) re.value = email;
+    return;
+  }
+  if (f.id === 'joinf') {
+    const t = v('jl').trim(), c = (t.match(/join-([a-z0-9]+)/i) || t.match(/^([a-z0-9]{6,32})$/i) || [])[1];
+    if (!c) { toast('Link non valido: copia tutto il link che ti hanno mandato'); return; }
+    document.activeElement?.blur(); location.hash = 'join-' + c.toLowerCase();
     return;
   }
   if (f.id === 'npf' || f.id === 'pwf') {
