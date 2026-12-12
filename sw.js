@@ -1,5 +1,5 @@
 // Cache dell'app per aprirla veloce e anche con poca rete. Cambia VERSION a ogni aggiornamento.
-const VERSION = 'spogliatoio-v12';
+const VERSION = 'spogliatoio-v13';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'}))))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -13,4 +13,21 @@ self.addEventListener('fetch', e => {
     if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, {ignoreSearch: true}).then(r => r || caches.match('index.html'))));
+});
+
+// notifiche push (convocazioni, diretta, MVP...)
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch { d = {title: 'Spogliatoio', body: e.data ? e.data.text() : ''}; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Spogliatoio', {
+    body: d.body || '', tag: d.tag, renotify: !!d.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: {url: d.url || './'}
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || './';
+  e.waitUntil(clients.matchAll({type: 'window', includeUncontrolled: true}).then(ws => {
+    const w = ws.find(x => x.url.startsWith(self.registration.scope));
+    if (w) { w.navigate(url).catch(() => {}); return w.focus(); }
+    return clients.openWindow(url);
+  }));
 });
