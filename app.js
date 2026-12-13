@@ -17,7 +17,7 @@ const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174
 
 /* ---------- stato ---------- */
 let sb = null, user = null, loaded = false, dirty = false;
-let P = [], G = [], M = [];
+let P = [], G = [], M = [], F = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
 let recovering = false, authInfo = '';
 // notifiche push
@@ -31,6 +31,7 @@ let authMode = 'in', authErr = '', joinInfo = null, joinCode = null, busy = fals
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pl = id => P.find(p => p.id === id) || {id, n:'?', r:3, pos:'J'};
 const nm = id => esc(pl(id).n);
+const injB = id => pl(id)?.inj ? ' <span class="inj" title="Infortunato" role="img" aria-label="infortunato">✚</span>' : '';
 const ini = id => esc(pl(id).n.slice(0, 2).toUpperCase());
 const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const avc = id => AVC[hash(id) % AVC.length];
@@ -113,15 +114,16 @@ async function db(q, ok) {
 async function reload() {
   if (!user) return;
   const t = n => sb.from(n).select('*');
-  const r = await Promise.all([t('groups'), t('players'), t('matches'), t('callups'), t('events'), t('votes')]);
+  const r = await Promise.all([t('groups'), t('players'), t('matches'), t('callups'), t('events'), t('votes'), t('fields')]);
   const bad = r.find(x => x.error);
   if (bad) { toast(errMsg(bad.error)); return; }
-  const [gr, pr, mr, cr, er, vr] = r.map(x => x.data);
+  const [gr, pr, mr, cr, er, vr, fr] = r.map(x => x.data);
+  F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
-  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
+  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
-  M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fmt:m.fmt, st:m.status,
+  M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
     vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
@@ -272,7 +274,7 @@ function vPlayers() {
   gHead(g, 'Giocatori', `${g.pl.length} in rosa${g.d ? ' · ' + esc(g.d) : ''}`);
   return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
       const x = pl(p), s = stats(p, g.id);
-      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
+      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${injB(p)}${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
         <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
@@ -317,7 +319,7 @@ function pCard(x, can) {
   const sk = x.sk, o = ovr(sk), c = grp(x.g)?.c || '#ff5b14';
   return `<div class="pcard" style="--pc:${c}">
     <div class="pc-top"><div class="pc-o"><b>${o ?? '?'}</b><span>${x.pos === 'J' ? 'JOLLY' : posName(x.pos).toUpperCase()}</span></div>
-      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}</b></div></div>
+      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}${injB(x.id)}</b></div></div>
     <div class="pc-sk">${SK.map(([k, , ab]) => `<div><b>${sk ? sk[k] : '–'}</b><span>${ab}</span><i><em style="width:${sk ? sk[k] * 10 : 0}%"></em></i></div>`).join('')}</div>
     ${can ? `<button class="btn" data-act="skills" data-p="${x.id}">${sk ? 'Aggiorna le capacità' : 'Imposta le tue capacità'}</button>`
       : sk ? '' : '<p class="small" style="opacity:.75;text-align:center">Capacità non ancora impostate.</p>'}
@@ -327,7 +329,7 @@ function vPlayer(id) {
   const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
   const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
   hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px">${av(id, 'lg')}<div><div class="kick" style="margin:0">${esc(g?.n)}</div><h1>${nm(id)}</h1>
-    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}</p></div></div></div>`);
+    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}${x.inj ? ' · <b style="color:#ff6b7f">infortunato</b>' : ''}</p></div></div></div>`);
   const ms = M.filter(m => m.g === x.g && m.st === 'done' && sideOf(m, id)).sort((a, b) => b.dt - a.dt);
   const gpm = s.pr ? (s.g / s.pr).toFixed(2).replace('.', ',') : '0';
   // serie di risultati
@@ -347,7 +349,8 @@ function vPlayer(id) {
         <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
-    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
+    ${(me || adm) && x.act ? `<button class="btn ghost ${x.inj ? '' : 'danger-t'}" style="margin-top:22px;width:100%" data-act="inj" data-p="${id}">${x.inj ? (me ? '✓ Sono guarito, togli infortunato' : '✓ Guarito, togli infortunato') : (me ? '✚ Sono infortunato' : '✚ Segna come infortunato')}</button>` : ''}
+    ${adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
       ${x.uid && x.uid !== user.id && x.act && !x.adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="tpw0" data-p="${id}">Password provvisoria</button>` : ''}
       ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}
     ${me ? vNotif() : ''}`;
@@ -363,9 +366,9 @@ function waMsgs(m) {
   const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
   const out = [];
   if (m.st !== 'done') {
-    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
+    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
     const y = who('present'), w = who('pending');
-    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? `\nMancano ${need - y.length} giocatori.` : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? (need - y.length === 1 ? '\nManca 1 giocatore.' : `\nMancano ${need - y.length} giocatori.`) : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
     if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 Ci ${need - c.y === 1 ? 'manca *1 giocatore*' : `mancano *${need - c.y} giocatori*`} per ${when.charAt(0).toLowerCase() + when.slice(1)} a ${m.loc}. Chi viene?\n👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*: ${m[t].p.map(p => pl(p).n).join(', ') || '—'}`).join('\n')}\n👉 ${url}`]);
@@ -384,13 +387,112 @@ function waModal(m, intro) {
     <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
 }
 
+/* ---------- Campi: mappa, indicazioni, servizi ---------- */
+const SV = [['spo','👕','Spogliatoi'],['doc','🚿','Docce'],['cal','♨️','Acqua calda'],['bag','🚻','Bagni'],['bar','☕','Bar'],['par','🅿️','Parcheggio'],
+  ['cop','🏠','Coperto'],['luc','💡','Luci per la sera'],['sin','🌱','Erba sintetica'],['def','❤️','Defibrillatore']];
+const PINI = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+const fd = id => id ? F.find(f => f.id === id) : null;
+const hasPos = f => f && f.lat != null && f.lng != null;
+const gmaps = f => hasPos(f) ? `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(f.ad || f.n)}`;
+const waze = f => `https://waze.com/ul?ll=${f.lat},${f.lng}&navigate=yes`;
+const amaps = f => `https://maps.apple.com/?daddr=${f.lat},${f.lng}`;
+const svChips = (sv, all) => (all ? SV : SV.filter(x => sv.includes(x[0]))).map(([k, e, n]) => `<span class="pill sv ${sv.includes(k) ? 'on' : ''}">${e} ${n}</span>`).join('');
+function fieldSel(gid, fid, loc) {
+  const fs = F.filter(f => f.g === gid), cur = fd(fid) ? fid : fs.find(f => f.n.toLowerCase() === (loc || '').trim().toLowerCase())?.id || (fs.length ? fs[0].id : '');
+  return `<div><label for="nfi">Campo</label><select id="nfi" onchange="document.getElementById('nlw').hidden = this.value !== ''">${fs.map(f => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${esc(f.n)}</option>`).join('')}<option value="" ${cur ? '' : 'selected'}>Altro campo (scrivi il nome)</option></select></div>
+    <div id="nlw" ${cur ? 'hidden' : ''}><label for="nl">Nome del campo</label><input id="nl" maxlength="60" value="${cur ? '' : esc(loc || '')}"></div>`;
+}
+function fieldVal() {
+  const f = fd(document.getElementById('nfi')?.value);
+  return f ? {field_id: f.id, location: f.n} : {field_id: null, location: (document.getElementById('nl')?.value || '').trim()};
+}
+function vFields() {
+  const g = curG();
+  if (!g) { gHead(null, 'Campi'); return noGroup(); }
+  const adm = isAdm(g.id), fs = F.filter(f => f.g === g.id), pos = fs.filter(hasPos);
+  const used = id => M.filter(m => m.fid === id).length;
+  gHead(g, 'Campi', fs.length ? `${fs.length} ${fs.length === 1 ? 'campo' : 'campi'} del gruppo` : '');
+  return `${pos.length ? `<div class="map" id="map" data-ids="${pos.map(f => f.id).join(',')}"></div>` : ''}
+    <div class="row"><h2>Dove giochiamo</h2>${adm ? `<button class="btn sm sp" data-act="newf" data-g="${g.id}" style="margin-top:18px">+ Nuovo campo</button>` : ''}</div>
+    <div class="stack">${fs.map(f => `<a class="card fcard" href="#f-${f.id}"><span class="fpin ${hasPos(f) ? '' : 'off'}">${PINI}</span><span style="flex:1;min-width:0"><b>${esc(f.n)}</b><br>
+      <span class="small mut">${esc(f.ad) || (adm ? 'Manca l\'indirizzo: tocca per completarlo' : 'Indirizzo non inserito')}${used(f.id) ? ` · ${used(f.id)} ${used(f.id) === 1 ? 'partita' : 'partite'}` : ''}</span>
+      ${f.sv.length ? `<span class="svs">${SV.filter(x => f.sv.includes(x[0])).map(x => `<span title="${x[2]}">${x[1]}</span>`).join('')}</span>` : ''}</span><span class="mut">›</span></a>`).join('')
+      || `<p class="card empty">Nessun campo ancora.${adm ? ' Aggiungi quelli dove giocate: indirizzo, mappa e servizi.' : ' L\'admin del gruppo può aggiungerli.'}</p>`}</div>`;
+}
+function vField(id) {
+  const f = fd(id); if (!f) return loaded ? vFields() : '';
+  const adm = isAdm(f.g), ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const ms = M.filter(m => m.fid === f.id), nx = ms.filter(m => m.st === 'sched').sort((a, b) => a.dt - b.dt)[0];
+  hd(`<div class="hero"><div class="kick">Campo</div><h1>${esc(f.n)}</h1>${f.ad ? `<p>${esc(f.ad)}</p>` : ''}</div>`);
+  return `${hasPos(f) ? `<div class="map" id="map" data-ids="${f.id}"></div>
+      <div class="dirs"><a class="btn" target="_blank" rel="noopener" href="${gmaps(f)}">${PINI} Google Maps</a><a class="btn ghost" target="_blank" rel="noopener" href="${waze(f)}">Waze</a>${ios ? `<a class="btn ghost" target="_blank" rel="noopener" href="${amaps(f)}">Mappe</a>` : ''}</div>`
+    : `<p class="card empty" style="margin-top:18px">Posizione non ancora inserita.${f.ad ? ` <a href="${gmaps(f)}" target="_blank" rel="noopener">Cerca l'indirizzo su Google Maps</a>` : ''}</p>`}
+    <h2>Servizi</h2><div class="card"><div class="svwrap">${svChips(f.sv, true)}</div></div>
+    ${f.ph || f.no ? `<h2>Info</h2><div class="card">${f.ph ? `<p>📞 <a href="tel:${esc(f.ph.replace(/[^+\d]/g, ''))}">${esc(f.ph)}</a></p>` : ''}${f.no ? `<p class="small" style="white-space:pre-wrap;margin-top:${f.ph ? 8 : 0}px">${esc(f.no)}</p>` : ''}</div>` : ''}
+    ${nx ? `<h2>Prossima partita qui</h2><div class="stack">${matchCard(nx)}</div>` : ''}
+    <p class="note">${ms.filter(m => m.st === 'done').length} partite giocate qui.</p>
+    ${adm ? `<button class="btn ghost" style="margin-top:18px;width:100%" data-act="editf" data-f="${f.id}">Modifica campo</button>
+      <button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="delf0" data-f="${f.id}">Elimina campo</button>` : ''}`;
+}
+function fieldForm(f, gid) {
+  f = f || {n:'', ad:'', lat:null, lng:null, sv:[], ph:'', no:''};
+  modal(`<h3 style="font-size:26px">${f.id ? 'Modifica campo' : 'Nuovo campo'}</h3><form id="fdf" data-f="${f.id || ''}" data-g="${gid}">
+    <div><label for="fn">Nome</label><input id="fn" required maxlength="60" value="${esc(f.n)}" placeholder="Es. Campo Sa Rodia"></div>
+    <div><label for="fa">Indirizzo</label><div class="row" style="flex-wrap:nowrap"><input id="fa" maxlength="200" value="${esc(f.ad)}" placeholder="Via, città"><button type="button" class="btn ghost" data-act="geo">Cerca</button></div></div>
+    <div class="map sm" id="fmap" data-lat="${f.lat ?? ''}" data-lng="${f.lng ?? ''}"></div>
+    <p class="small mut" id="fpos">${hasPos(f) ? 'Posizione segnata. Tocca la mappa per spostarla.' : 'Cerca l\'indirizzo oppure tocca la mappa nel punto del campo.'}</p>
+    <button type="button" class="btn ghost" style="width:100%" data-act="geome">📍 Sono al campo: usa la mia posizione</button>
+    <div><label>Servizi</label><div class="svwrap">${SV.map(([k, e, n]) => `<button type="button" class="pill sv ${f.sv.includes(k) ? 'on' : ''}" data-act="svt" data-k="${k}" aria-pressed="${f.sv.includes(k)}">${e} ${n}</button>`).join('')}</div></div>
+    <div><label for="fp">Telefono (facoltativo)</label><input id="fp" type="tel" maxlength="30" value="${esc(f.ph)}"></div>
+    <div><label for="fno">Note (facoltative)</label><textarea id="fno" maxlength="500" rows="3" placeholder="Prezzo, come prenotare, ingresso…">${esc(f.no)}</textarea></div>
+    <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  setTimeout(mountFormMap, 60);
+}
+// mappe (Leaflet + OpenStreetMap), caricate solo quando servono
+let LL = null, maps = [];
+const leaflet = () => LL || (LL = new Promise((ok, ko) => {
+  const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet/leaflet.css'; document.head.append(c);
+  const s = document.createElement('script'); s.src = 'vendor/leaflet/leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { LL = null; ko(); }; document.head.append(s);
+}));
+const pinIcon = L => L.divIcon({className: 'mpin', html: '<span></span>', iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28]});
+const tiles = L => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'});
+async function mountMaps() {
+  maps.forEach(x => x.remove()); maps = [];
+  const el = document.getElementById('map'); if (!el) return;
+  let L; try { L = await leaflet(); } catch { el.innerHTML = '<p class="small mut" style="padding:14px">Mappa non disponibile senza rete.</p>'; return; }
+  if (!el.isConnected) return;
+  const fs = el.dataset.ids.split(',').map(fd).filter(hasPos);
+  const mp = L.map(el, {scrollWheelZoom: false}); maps.push(mp); tiles(L).addTo(mp);
+  fs.forEach(f => { const mk = L.marker([f.lat, f.lng], {icon: pinIcon(L)}).addTo(mp); if (fs.length > 1) mk.bindPopup(`<b>${esc(f.n)}</b><br><a href="#f-${f.id}">Apri</a> · <a href="${gmaps(f)}" target="_blank" rel="noopener">Indicazioni</a>`); });
+  if (fs.length === 1) mp.setView([fs[0].lat, fs[0].lng], 16); else mp.fitBounds(fs.map(f => [f.lat, f.lng]), {padding: [30, 30], maxZoom: 15});
+}
+let fmap = null, fmk = null;
+async function mountFormMap() {
+  const el = document.getElementById('fmap'); if (!el) return;
+  let L; try { L = await leaflet(); } catch { el.hidden = true; return; }
+  if (fmap) fmap.remove();
+  const lat = parseFloat(el.dataset.lat), lng = parseFloat(el.dataset.lng), ok = !isNaN(lat) && !isNaN(lng);
+  const g = F.filter(f => f.g === document.getElementById('fdf').dataset.g && hasPos(f))[0];
+  fmap = L.map(el); tiles(L).addTo(fmap); fmk = null;
+  fmap.setView(ok ? [lat, lng] : g ? [g.lat, g.lng] : [39.9, 8.59], ok ? 16 : g ? 13 : 12); // senza campi: Oristano
+  if (ok) setPin(lat, lng, true);
+  fmap.on('click', e => setPin(e.latlng.lat, e.latlng.lng));
+}
+function setPin(lat, lng, keep) {
+  const el = document.getElementById('fmap'); if (!el || !fmap) return;
+  el.dataset.lat = lat.toFixed(6); el.dataset.lng = lng.toFixed(6);
+  if (fmk) fmk.setLatLng([lat, lng]); else fmk = window.L.marker([lat, lng], {icon: pinIcon(window.L), draggable: true}).addTo(fmap).on('dragend', e => { const p = e.target.getLatLng(); setPin(p.lat, p.lng, true); });
+  if (!keep) fmap.setView([lat, lng], Math.max(fmap.getZoom(), 16));
+  document.getElementById('fpos').textContent = 'Posizione segnata. Trascina il segnaposto per correggerla.';
+}
+
 function vMatch(id) {
   const m = mt(id); if (!m) return loaded ? vMatches() : '';
   const g = grp(m.g), tabs = [['conv','Convocazioni'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','Voto MVP']];
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
   hd(`<div class="hero" style="padding-bottom:14px"><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1>
-    <p>${esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
-    <button class="wabtn" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg> Avvisa su WhatsApp</button>
+    <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
+    ${hasPos(fd(m.fid)) && m.st !== 'done' ? `<a class="wabtn mapb" target="_blank" rel="noopener" href="${gmaps(fd(m.fid))}">${PINI} Indicazioni</a> ` : ''}<button class="wabtn" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg> Avvisa su WhatsApp</button>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
   return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
@@ -399,7 +501,7 @@ function tConv(m) {
   const c = counts(m), lock = m.st === 'done', adm = isAdm(m.g), me = meIn(m.g);
   const row = p => {
     const v = m.cu[p], ed = !lock && (adm || p === me);
-    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
+    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${injB(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
       <div class="seg" role="group" aria-label="Risposta di ${nm(p)}">
         <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
         <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
@@ -715,18 +817,21 @@ function render() {
   else if (r.startsWith('pl-')) { h = vPlayer(r.slice(3)); gid = pl(r.slice(3)).g; }
   else if (r === 'giocatori') { h = vPlayers(); gid = curG()?.id; }
   else if (r === 'stats') { h = vStats(); gid = curG()?.id; }
+  else if (r === 'campi') { h = vFields(); gid = curG()?.id; }
+  else if (r.startsWith('f-')) { h = vField(r.slice(2)); gid = fd(r.slice(2))?.g; }
   else if (r === 'profilo') h = vProfile();
   else { h = vMatches(); gid = curG()?.id; }
   document.getElementById('app').innerHTML = h;
+  mountMaps();
   nav.hidden = !user;
   syncWake();
   const tb = document.querySelector('.tabs .on');
   if (tb && (tb.offsetLeft + tb.offsetWidth > tb.parentElement.scrollLeft + tb.parentElement.clientWidth || tb.offsetLeft < tb.parentElement.scrollLeft)) tb.parentElement.scrollLeft = tb.offsetLeft - 16;
-  const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : null;
+  const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : r.startsWith('f-') ? (back || '#campi') : null;
   document.getElementById('bk').innerHTML = user && top ? `<a class="back" href="${top}" aria-label="Indietro" style="display:grid;place-items:center;text-decoration:none">‹</a>` : '';
   document.getElementById('role').innerHTML = gid && isAdm(gid) ? 'Ruolo: <b>Admin</b>' : gid ? 'Giocatore' : '';
   document.getElementById('role').style.display = gid ? '' : 'none';
-  const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r;
+  const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r.startsWith('f-') ? (back?.startsWith('#m-') ? 'home' : 'campi') : r;
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.n === sec));
 }
 function go() {
@@ -741,6 +846,7 @@ function go() {
   if (h.startsWith('g-')) { setG(h.slice(2)); h = 'home'; history.replaceState(null, '', '#home'); }
   if (h === 'storico') { h = 'home'; history.replaceState(null, '', '#home'); }
   if (h.startsWith('m-')) { const m = mt(h.slice(2)); if (m) setG(m.g); }
+  if (h.startsWith('f-')) { const f = fd(h.slice(2)); if (f) setG(f.g); back = route.startsWith('m-') ? '#' + route : route.startsWith('f-') ? back : null; }
   if (h.startsWith('pl-')) { const p = P.find(x => x.id === h.slice(3)); if (p) setG(p.g); back = ['stats', 'giocatori', 'profilo'].includes(route) ? '#' + route : route.startsWith('pl-') ? back : null; }
   if (h !== route) { sel = null; dsel = null; lg = null; document.getElementById('ov').classList.remove('open'); window.scrollTo(0, 0); }
   route = h;
@@ -948,6 +1054,37 @@ document.addEventListener('click', async e => {
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
+  else if (a === 'inj') {
+    const p = pl(b.dataset.p), val = !p.inj; p.inj = val; render();
+    if (!await db(sb.rpc('set_injured', {p_player: p.id, p_val: val}), val ? `${p.n} segnato come infortunato` : `${p.n} di nuovo disponibile`)) { p.inj = !val; render(); }
+  }
+  else if (a === 'newf') fieldForm(null, b.dataset.g);
+  else if (a === 'editf') { const f = fd(b.dataset.f); fieldForm(f, f.g); }
+  else if (a === 'svt') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  else if (a === 'geo') {
+    const q = document.getElementById('fa').value.trim(); if (!q) { toast('Scrivi prima l\'indirizzo'); return; }
+    b.disabled = true;
+    try {
+      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=it&countrycodes=it&q=' + encodeURIComponent(q))).json();
+      if (r[0]) setPin(+r[0].lat, +r[0].lon); else toast('Indirizzo non trovato: tocca la mappa nel punto giusto');
+    } catch { toast('Ricerca non riuscita: tocca la mappa nel punto giusto'); }
+    b.disabled = false;
+  }
+  else if (a === 'geome') {
+    if (!navigator.geolocation) { toast('Posizione non disponibile su questo telefono'); return; }
+    b.disabled = true;
+    navigator.geolocation.getCurrentPosition(p => { b.disabled = false; setPin(p.coords.latitude, p.coords.longitude); },
+      () => { b.disabled = false; toast('Non riesco a leggere la posizione: controlla il permesso'); }, {enableHighAccuracy: true, timeout: 15000});
+  }
+  else if (a === 'delf0') {
+    const f = fd(b.dataset.f), n = M.filter(m => m.fid === f.id).length;
+    modal(`<h3 style="font-size:26px">Eliminare ${esc(f.n)}?</h3><p class="small mut" style="margin-top:6px">${n ? `Le ${n} partite giocate qui restano, con il nome del campo, ma senza mappa e servizi.` : 'Il campo sparisce dall\'elenco.'}</p>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp" data-act="delf" data-f="${f.id}">Elimina</button></div>`);
+  }
+  else if (a === 'delf') {
+    closeModal(); const f = fd(b.dataset.f);
+    if (await db(sb.from('fields').delete().eq('id', f.id), 'Campo eliminato')) { location.hash = 'campi'; await reload(); }
+  }
   else if (a === 'nlater') { localStorage.setItem('nask', Date.now()); render(); }
   else if (a === 'pushoff') pushDisable();
   else if (a === 'npref') {
@@ -1014,14 +1151,14 @@ document.addEventListener('click', async e => {
     const nx = Date.now() + 7 * DAY, last = M.filter(x => x.g === b.dataset.g).sort((x, y) => x.dt - y.dt).at(-1);
     modal(`<h3 style="font-size:26px">Nuova partita</h3><p class="small mut" style="margin-top:4px">${esc(grp(b.dataset.g).n)}. Tutta la rosa riceve la convocazione.</p>
       <form id="nmf" data-g="${b.dataset.g}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(nx)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${last ? hm(last.dt) : '21:00'}"></div></div>
-      <div><label for="nl">Campo</label><input id="nl" required value="${esc(last?.loc || '')}"></div>
+      ${fieldSel(b.dataset.g, last?.fid, last?.loc)}
       <div><label for="nf">Formato</label><select id="nf">${[5,7,8].map(f => `<option value="${f}" ${last?.fmt === f ? 'selected' : ''}>${f === 5 ? 'Calcetto a 5' : 'Calcio a ' + f}</option>`).join('')}</select></div>
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Crea e convoca</button></div></form>`);
   }
   else if (a === 'editm') {
     modal(`<h3 style="font-size:26px">Modifica partita</h3>
       <form id="emf" data-m="${m.id}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(m.dt)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${hm(m.dt)}"></div></div>
-      <div><label for="nl">Campo</label><input id="nl" required value="${esc(m.loc)}"></div>
+      ${fieldSel(m.g, m.fid, m.loc)}
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
   }
   else if (a === 'newg') {
@@ -1073,6 +1210,21 @@ document.addEventListener('submit', async e => {
     render(); const re = document.getElementById('re'); if (re) re.value = email;
     return;
   }
+  if (f.id === 'fdf') {
+    const me = document.getElementById('fmap'), lat = parseFloat(me?.dataset.lat), lng = parseFloat(me?.dataset.lng);
+    const row = {name: v('fn').trim(), address: v('fa').trim(), lat: isNaN(lat) ? null : lat, lng: isNaN(lng) ? null : lng,
+      services: [...f.querySelectorAll('.sv.on')].map(x => x.dataset.k), phone: v('fp').trim(), notes: v('fno').trim()};
+    if (!row.name) return;
+    if (btn) btn.disabled = true;
+    const id = f.dataset.f;
+    const r = id ? await db(sb.from('fields').update(row).eq('id', id), 'Campo aggiornato')
+      : await db(sb.from('fields').insert({...row, group_id: f.dataset.g}).select().single(), 'Campo aggiunto');
+    if (!r) { if (btn) btn.disabled = false; return; }
+    if (id) await sb.from('matches').update({location: row.name}).eq('field_id', id).eq('status', 'sched');
+    closeModal(); await reload();
+    if (!id && r.id) location.hash = 'f-' + r.id;
+    return;
+  }
   if (f.id === 'joinf') {
     const t = v('jl').trim(), c = (t.match(/join-([a-z0-9]+)/i) || t.match(/^([a-z0-9]{6,32})$/i) || [])[1];
     if (!c) { toast('Link non valido: copia tutto il link che ti hanno mandato'); return; }
@@ -1103,14 +1255,14 @@ document.addEventListener('submit', async e => {
     document.activeElement?.blur(); render();
   } else if (f.id === 'nmf') {
     const fmt = +v('nf');
-    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), location: v('nl').trim(), fmt,
+    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal(), fmt,
       team_a: {c: '#ff5b14', f: MOD[fmt][0], p: []}, team_b: {c: '#2456e8', f: MOD[fmt][1], p: []}}).select().single());
     closeModal();
     if (r) { await reload(); location.hash = 'm-' + r.id; const nm2 = mt(r.id); if (nm2) setTimeout(() => waModal(nm2, 'Partita creata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.'), 300); }
   } else if (f.id === 'emf') {
     const m = mt(f.dataset.m);
     closeModal();
-    if (await db(sb.from('matches').update({starts_at: dtFrom(v('nd'), v('nt')).toISOString(), location: v('nl').trim()}).eq('id', m.id), 'Partita aggiornata')) await reload();
+    if (await db(sb.from('matches').update({starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal()}).eq('id', m.id), 'Partita aggiornata')) await reload();
   } else if (f.id === 'ngf') {
     const gid = await db(sb.rpc('create_group', {p_name: v('gn').trim(), p_descr: v('gd').trim(), p_color: COL[[0, 1, 6, 7, 4][G.length % 5]].c, p_my_name: myName()}));
     closeModal();
