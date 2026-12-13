@@ -269,3 +269,6 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .geores{display:grid;gap:6px;margin-top:6px}
 .geores:empty{display:none}
 .geor{text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;color:inherit;cursor:pointer}
+.caps{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.capb{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--gold);color:#14161b;font:800 12px 'Barlow Condensed',sans-serif;vertical-align:1px;margin-left:4px}
+.capl{display:grid;gap:4px;max-height:50vh;overflow:auto}
