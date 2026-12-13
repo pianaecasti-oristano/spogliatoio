@@ -1493,29 +1493,51 @@ function lev(a, b) {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length][b.length];
 }
-// trova il giocatore in campo più vicino alle parole dette
-function findP(m, words) {
-  const w = norm(words); if (!w) return null;
-  let best = null, bs = 99;
-  [...m.A.p, ...m.B.p].forEach(p => {
-    const n = norm(pl(p).n), first = n.split(' ')[0];
-    let sc = w === n || w === first ? 0 : n.startsWith(w) || w.startsWith(first) ? 1 : Math.min(lev(w, n), lev(w.split(' ')[0], first)) + 1;
-    if (sc < bs) { bs = sc; best = p; }
-  });
-  return bs <= 2 ? best : null;
+// varianti di un nome: "MaxLocomotiva90" -> "maxlocomotiva90", "max locomotiva", "maxlocomotiva", "max", "locomotiva"
+function nameKeys(n) {
+  const split = String(n).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([a-zA-Z])(\d)/g, '$1 $2');
+  const a = norm(n), b = norm(split), c = b.replace(/\d+/g, '').replace(/\s+/g, ' ').trim();
+  const out = new Set([a, b, c, c.replace(/ /g, ''), ...c.split(' ').filter(x => x.length > 1)]);
+  return [...out].filter(Boolean);
 }
-function parseCmd(m, t) {
-  const s = ' ' + norm(t).replace(/\bgoal\b/g, 'gol').replace(/\bautorete\b|\bauto gol\b/g, 'autogol') + ' ';
-  if (/\b(annulla|cancella)\b/.test(s)) return {undo: true};
-  let mt_ = s.match(/\bautogol (?:di )?(.+?)\s*$/);
-  if (mt_) { const p = findP(m, mt_[1]); return p ? {p, o: true} : null; }
-  mt_ = s.match(/\b(?:gol|rete|segna|ha segnato) (?:di )?(.+?)(?: (?:assist|su assist|passaggio) (?:di )?(.+?))?\s*$/);
-  if (mt_) {
-    const p = findP(m, mt_[1]); if (!p) return null;
-    const a = mt_[2] ? findP(m, mt_[2]) : null;
-    return {p, a: a && a !== p && sideOf(m, a) === sideOf(m, p) ? a : null, an: mt_[2] && !a};
+// quanto le parole dette somigliano a un nome (0 = uguale); null se troppo diverso
+function nameScore(w, keys) {
+  const ws = [w, w.replace(/ /g, ''), w.replace(/\d+/g, '').trim(), w.split(' ')[0]].filter(Boolean);
+  let best = 99;
+  for (const x of ws) for (const k of keys) {
+    let d = x === k ? 0 : (k.startsWith(x) && x.length >= 3) || (x.startsWith(k) && k.length >= 3) ? 1 : lev(x, k) + 1;
+    if (d > 1 && d - 1 > Math.max(1, Math.floor(Math.max(x.length, k.length) * 0.34))) d = 99; // troppo diverso
+    if (d < best) best = d;
   }
-  return null;
+  return best;
+}
+// trova il giocatore in campo più vicino alle parole dette
+function findP(m, words, pool) {
+  const w = norm(words).replace(/^(?:di|da|del|dello|della|il|lo|la|l) /, ''); if (!w) return null;
+  let best = null, bs = 99, tie = false;
+  (pool || [...m.A.p, ...m.B.p]).forEach(p => {
+    const sc = nameScore(w, nameKeys(pl(p).n));
+    if (sc < bs) { bs = sc; best = p; tie = false; } else if (sc === bs && sc < 99) tie = true;
+  });
+  return bs < 99 && !(tie && bs > 0) ? best : null;
+}
+const KW = '(?:gol|goal|gool|gold|col|rete|segna|segnato|ha segnato|a segno|marca|marcatore)';
+const AS = '(?:assist\\w*|su assist|con assist|passaggio|su passaggio|servito da|assistenza|a sist)';
+function parseCmd(m, t) {
+  const s = ' ' + norm(t).replace(/\bauto ?rete\b|\bauto ?gol\b|\bauto ?goal\b|\bautogoal\b/g, 'autogol') + ' ';
+  if (/\b(annulla|cancella|togli)\b/.test(s)) return {undo: true};
+  let r = s.match(/\bautogol (?:di |del |della )?(.+?)\s*$/) || s.match(/^\s*(.+?) autogol\s*$/);
+  if (r) { const p = findP(m, r[1]); return p ? {p, o: true} : {miss: r[1].trim()}; }
+  let who = null, ast = null;
+  r = s.match(new RegExp('\\b' + KW + ' (.+?)(?: ' + AS + ' (.+?))?\\s*$'));
+  if (r) { who = r[1]; ast = r[2]; }
+  else if ((r = s.match(new RegExp('^\\s*(.+?) ' + KW + '(?: ' + AS + ' (.+?))?\\s*$')))) { who = r[1]; ast = r[2]; }
+  else if ((r = s.match(new RegExp('^\\s*(.+?) ' + AS + ' (.+?)\\s*$')))) { who = r[1]; ast = r[2]; }
+  else who = s; // solo il nome: vale come gol
+  who = who.replace(new RegExp('\\b' + KW + '\\b', 'g'), ' ').trim();
+  const p = findP(m, who); if (!p) return {miss: who.replace(/^(?:di|da|del|dello|della|il|lo|la|l) /, '')};
+  const a = ast ? findP(m, ast) : null;
+  return {p, a: a && a !== p && sideOf(m, a) === sideOf(m, p) ? a : null, an: !!ast && !a};
 }
 function listen(m) {
   if (!SR) return toast('Il comando vocale non funziona su questo browser: usa Chrome su Android');
@@ -1527,10 +1549,13 @@ function listen(m) {
   rec.onresult = e => {
     done = true;
     const alts = Array.from(e.results[0]).map(r => r.transcript);
-    let c = null, heard = alts[0];
-    for (const t of alts) { c = parseCmd(m, t); if (c) { heard = t; break; } }
+    let c = null, heard = alts[0], miss = null;
+    for (const t of alts) { const x = parseCmd(m, t); if (x && !x.miss) { c = x; heard = t; break; } if (x?.miss && !miss) miss = x.miss; }
     if (!c) {
-      modal(`<h3 style="font-size:26px">Non ho capito</h3><p class="small mut" style="margin-top:6px">Ho sentito: "<b>${esc(heard)}</b>". Prova con "gol" seguito dal nome.</p>
+      const inField = [...m.A.p, ...m.B.p];
+      modal(`<h3 style="font-size:26px">Non ho capito</h3><p class="small mut" style="margin-top:6px">Ho sentito: "<b>${esc(heard)}</b>".${miss ? ` Non trovo "<b>${esc(miss)}</b>" tra i giocatori in campo.` : ''}</p>
+        ${inField.length ? `<p class="small" style="margin-top:8px">In campo: ${inField.map(p => esc(pl(p).n)).join(', ')}</p>` : '<p class="small" style="margin-top:8px">Prima componi le squadre: il comando vocale cerca i nomi tra i giocatori in campo.</p>'}
+        <p class="small mut" style="margin-top:6px">Prova con "gol" e il nome, per esempio "gol ${esc(inField.length ? nameKeys(pl(inField[0]).n).at(-1) : 'Marco')}".</p>
         <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="vagain">Riprova</button></div>`);
       vpend = {m: m.id}; return;
     }
