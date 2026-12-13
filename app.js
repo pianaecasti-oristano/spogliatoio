@@ -889,7 +889,7 @@ function balance(m) {
   });
   render(); saveTeams(m); toast(`Squadre bilanciate: forza ${sa} contro ${sb_}${gk.length === 2 ? ', un portiere per parte' : ''}`);
 }
-function modal(html) { document.getElementById('sheet').innerHTML = html; document.getElementById('ov').classList.add('open'); setTimeout(() => document.querySelector('#sheet input')?.focus(), 50); }
+function modal(html) { const sh = document.getElementById('sheet'); sh.innerHTML = html; sh.scrollTop = 0; document.getElementById('ov').classList.add('open'); setTimeout(() => document.querySelector('#sheet input')?.focus(), 50); }
 function closeModal() { document.getElementById('ov').classList.remove('open'); if (dirty) safeRender(); }
 
 let suppress = false;
