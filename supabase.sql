@@ -495,3 +495,47 @@ begin
 end $$;
 revoke all on function public.set_injured from public, anon;
 grant execute on function public.set_injured to authenticated;
+
+-- ---------- aggiornamento: capitani e chi crea la partita possono comporre le squadre (dicembre 2026) ----------
+alter table public.matches add column if not exists created_by uuid default auth.uid() references auth.users(id) on delete set null;
+alter table public.matches add column if not exists captains uuid[] not null default '{}';
+create or replace function public.can_teams(mid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from matches m where m.id = mid and (is_admin(m.group_id) or m.created_by = auth.uid()
+    or exists (select 1 from players p where p.group_id = m.group_id and p.user_id = auth.uid() and p.active and p.id = any(m.captains))));
+$$;
+-- squadre, colori e modulo: admin, chi ha creato la partita, capitani
+create or replace function public.set_teams(p_match uuid, p_a jsonb, p_b jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if not can_teams(p_match) then raise exception 'Solo l''admin e i capitani possono comporre le squadre'; end if;
+  if m.status <> 'sched' then raise exception 'La partita è già conclusa'; end if;
+  if jsonb_typeof(p_a->'p') <> 'array' or jsonb_typeof(p_b->'p') <> 'array' or jsonb_typeof(p_a->'c') <> 'string' or jsonb_typeof(p_b->'c') <> 'string' then
+    raise exception 'Squadre non valide'; end if;
+  if exists (select 1 from jsonb_array_elements_text((p_a->'p') || (p_b->'p')) x
+             where not exists (select 1 from players p where p.id::text = x and p.group_id = m.group_id)) then
+    raise exception 'Giocatore non del gruppo'; end if;
+  update matches set team_a = jsonb_build_object('c', p_a->'c', 'f', coalesce(p_a->'f', team_a->'f'), 'p', p_a->'p'),
+                     team_b = jsonb_build_object('c', p_b->'c', 'f', coalesce(p_b->'f', team_b->'f'), 'p', p_b->'p')
+  where id = p_match;
+end $$;
+revoke all on function public.set_teams from public, anon;
+grant execute on function public.set_teams to authenticated;
+-- l'admin sceglie fino a 2 capitani per la partita
+create or replace function public.set_captains(p_match uuid, p_ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if not is_admin(m.group_id) then raise exception 'Solo l''admin sceglie i capitani'; end if;
+  if coalesce(array_length(p_ids, 1), 0) > 2 then raise exception 'Al massimo due capitani'; end if;
+  if exists (select 1 from unnest(coalesce(p_ids, '{}')) x where not exists (select 1 from players p where p.id = x and p.group_id = m.group_id)) then
+    raise exception 'Giocatore non del gruppo'; end if;
+  update matches set captains = coalesce(p_ids, '{}') where id = p_match;
+end $$;
+revoke all on function public.set_captains from public, anon;
+grant execute on function public.set_captains to authenticated;

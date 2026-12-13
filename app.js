@@ -123,7 +123,7 @@ async function reload() {
   P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
-  M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
+  M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
     vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
@@ -544,22 +544,24 @@ function tConv(m) {
     ${adm ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
 
-function chip(p, drag) {
+function chip(p, drag, m) {
   const r = pl(p).r;
   const ps = pl(p).pos;
-  return `<button class="chip ${sel === p ? 'sel' : ''}" ${drag ? `data-drag="${p}"` : 'tabindex="-1"'}>${av(p)}${nm(p)}${ps !== 'J' ? `<span class="ps" title="${posName(ps)}">${ps}</span>` : ''} <i class="lv" title="Livello ${r} su 5">${'●'.repeat(r)}${'○'.repeat(5 - r)}</i></button>`;
+  return `<button class="chip ${sel === p ? 'sel' : ''}" ${drag ? `data-drag="${p}"` : 'tabindex="-1"'}>${av(p)}${nm(p)}${m ? capB(m, p) : ''}${injB(p)}${ps !== 'J' ? `<span class="ps" title="${posName(ps)}">${ps}</span>` : ''} <i class="lv" title="Livello ${r} su 5">${'●'.repeat(r)}${'○'.repeat(5 - r)}</i></button>`;
 }
 
 function tSq(m) {
   const pres = Object.keys(m.cu).filter(p => m.cu[p] === 'present');
   const free = byPres(pres.filter(p => !sideOf(m, p)), m.g);
-  const ed = isAdm(m.g) && m.st !== 'done';
+  const ed = canT(m) && m.st !== 'done', adm = isAdm(m.g);
   const f = t => m[t].p.reduce((s, p) => s + pl(p).r, 0);
   const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed ? 'tap' : ''}" data-zone="${k}">
     <div class="zh">${c ? tdot(c) : ''}${title} <span class="mut">${list.length}</span>${c ? `<span class="f">forza ${f(k)}</span>` : ''}</div>
-    <div class="chips">${list.map(p => chip(p, ed)).join('') || `<span class="small mut">${ed ? 'Trascina qui i giocatori' : 'Nessuno'}</span>`}</div></div>`;
+    <div class="chips">${list.map(p => chip(p, ed, m)).join('') || `<span class="small mut">${ed ? 'Trascina qui i giocatori' : 'Nessuno'}</span>`}</div></div>`;
+  const caps = m.caps.filter(p => pl(p)?.id);
   return `<div class="row"><h2>Componi le squadre</h2></div>
-    ${ed ? `<p class="small mut" style="margin-bottom:10px">Trascina i giocatori, oppure tocca un giocatore e poi la squadra.</p>` : '<p class="lock" style="margin-bottom:10px">Solo l\'admin può comporre le squadre.</p>'}
+    ${m.st !== 'done' && (adm || caps.length) ? `<div class="card caps"><span><span class="small mut">Capitani</span><br><b>${caps.map(p => nm(p)).join(' e ') || 'nessuno'}</b></span>${adm ? `<button class="btn sm ghost" data-act="caps" data-m="${m.id}">${caps.length ? 'Cambia' : 'Scegli'}</button>` : ''}</div>` : ''}
+    ${ed ? `<p class="small mut" style="margin-bottom:10px">Trascina i giocatori, oppure tocca un giocatore e poi la squadra.</p>` : `<p class="lock" style="margin-bottom:10px">${caps.length ? 'Solo l\'admin e i capitani possono' : 'Solo l\'admin può'} comporre le squadre.</p>`}
     <div class="zones">
       ${zone('A', colName(m.A.c), m.A.c, m.A.p)}
       ${zone('B', colName(m.B.c), m.B.c, m.B.p)}
@@ -602,7 +604,7 @@ function pitch(m, ed) {
 }
 
 function tForm(m) {
-  const ed = isAdm(m.g) && m.st !== 'done', tm = m[ft], need = m.fmt;
+  const ed = canT(m) && m.st !== 'done', tm = m[ft], need = m.fmt;
   const bench = t => m[t].p.slice(need).map(nm).join(', ');
   const mods = MOD[m.fmt].includes(tm.f) ? MOD[m.fmt] : [tm.f, ...MOD[m.fmt]];
   return `<h2>Formazione</h2>
@@ -612,7 +614,7 @@ function tForm(m) {
       <select id="mod" data-m="${m.id}">${mods.map(x => `<option ${x === tm.f ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <label style="margin-top:12px">Colore casacca</label>
       <div class="sw">${COL.map(c => `<button aria-label="${c.n}" title="${c.n}" class="${c.c === tm.c ? 'on' : ''}" style="background:${c.c}" data-act="col" data-m="${m.id}" data-c="${c.c}" ${c.c === m[ft === 'A' ? 'B' : 'A'].c ? 'disabled' : ''}></button>`).join('')}</div>
-    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin può cambiare modulo e colori.</p>`}
+    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin e i capitani possono cambiare modulo e colori.</p>`}
     ${pitch(m, ed)}
     ${ed ? '<p class="small mut" style="margin-top:8px">Tocca due giocatori della stessa squadra per scambiarli di posizione. Il primo della lista va in porta.</p>' : ''}
     ${['A','B'].map(t => bench(t) ? `<p class="small" style="margin-top:6px"><b>Panchina ${colName(m[t].c)}:</b> ${bench(t)}</p>` : '').join('')}
@@ -894,7 +896,10 @@ async function loadJoin() {
 }
 
 /* ---------- azioni ---------- */
-const saveTeams = m => db(sb.from('matches').update({team_a: m.A, team_b: m.B}).eq('id', m.id));
+const saveTeams = m => db(sb.rpc('set_teams', {p_match: m.id, p_a: m.A, p_b: m.B}));
+// può comporre le squadre: admin, chi ha creato la partita, i capitani scelti dall'admin
+const canT = m => isAdm(m.g) || (m.cb && m.cb === user?.id) || m.caps.includes(meIn(m.g));
+const capB = (m, p) => m.caps.includes(p) ? ' <span class="capb" title="Capitano">C</span>' : '';
 function moveP(m, p, z) {
   m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p);
   if (z === 'A' || z === 'B') m[z].p.push(p);
@@ -1080,6 +1085,12 @@ document.addEventListener('click', async e => {
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
+  else if (a === 'caps') {
+    const m = mt(b.dataset.m), pres = byPres(Object.keys(m.cu).filter(p => m.cu[p] !== 'absent'), m.g);
+    modal(`<h3 style="font-size:26px">Capitani</h3><p class="small mut" style="margin-top:4px">Fino a due. Possono comporre le squadre, scegliere colori e modulo di questa partita.</p>
+      <form id="capf" data-m="${m.id}"><div class="capl">${pres.map(p => `<label class="check"><input type="checkbox" value="${p}" ${m.caps.includes(p) ? 'checked' : ''}> ${nm(p)}${pl(p).uid ? '' : ' <span class="small mut">(senza account)</span>'}</label>`).join('')}</div>
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
   else if (a === 'inj') {
     const p = pl(b.dataset.p), val = !p.inj; p.inj = val; render();
     if (!await db(sb.rpc('set_injured', {p_player: p.id, p_val: val}), val ? `${p.n} segnato come infortunato` : `${p.n} di nuovo disponibile`)) { p.inj = !val; render(); }
@@ -1255,6 +1266,13 @@ document.addEventListener('submit', async e => {
     if (id) await sb.from('matches').update({location: row.name}).eq('field_id', id).eq('status', 'sched');
     closeModal(); await reload();
     if (!id && r.id) location.hash = 'f-' + r.id;
+    return;
+  }
+  if (f.id === 'capf') {
+    const ids = [...f.querySelectorAll('input:checked')].map(x => x.value);
+    if (ids.length > 2) { toast('Al massimo due capitani'); return; }
+    const m = mt(f.dataset.m); closeModal(); m.caps = ids; render();
+    await db(sb.rpc('set_captains', {p_match: m.id, p_ids: ids}), ids.length ? `Capitani: ${ids.map(p => pl(p).n).join(' e ')}` : 'Nessun capitano');
     return;
   }
   if (f.id === 'joinf') {
