@@ -438,9 +438,9 @@ function fieldForm(f, gid) {
   f = f || {n:'', ad:'', lat:null, lng:null, sv:[], ph:'', no:''};
   modal(`<h3 style="font-size:26px">${f.id ? 'Modifica campo' : 'Nuovo campo'}</h3><form id="fdf" data-f="${f.id || ''}" data-g="${gid}">
     <div><label for="fn">Nome</label><input id="fn" required maxlength="60" value="${esc(f.n)}" placeholder="Es. Campo Sa Rodia"></div>
-    <div><label for="fa">Indirizzo</label><div class="row" style="flex-wrap:nowrap"><input id="fa" maxlength="200" value="${esc(f.ad)}" placeholder="Via, città"><button type="button" class="btn ghost" data-act="geo">Cerca</button></div></div>
+    <div><label for="fa">Indirizzo</label><div class="row" style="flex-wrap:nowrap"><input id="fa" maxlength="200" value="${esc(f.ad)}" placeholder="Via, città, o link di Google Maps"><button type="button" class="btn ghost" data-act="geo">Cerca</button></div><div id="fres" class="geores"></div></div>
     <div class="map sm" id="fmap" data-lat="${f.lat ?? ''}" data-lng="${f.lng ?? ''}"></div>
-    <p class="small mut" id="fpos">${hasPos(f) ? 'Posizione segnata. Tocca la mappa per spostarla.' : 'Cerca l\'indirizzo oppure tocca la mappa nel punto del campo.'}</p>
+    <p class="small mut" id="fpos">${hasPos(f) ? 'Posizione segnata. Tocca la mappa per spostarla.' : 'Cerca l\'indirizzo, incolla il link del campo da Google Maps, oppure tocca la mappa nel punto giusto.'}</p>
     <button type="button" class="btn ghost" style="width:100%" data-act="geome">📍 Sono al campo: usa la mia posizione</button>
     <div><label>Servizi</label><div class="svwrap">${SV.map(([k, e, n]) => `<button type="button" class="pill sv ${f.sv.includes(k) ? 'on' : ''}" data-act="svt" data-k="${k}" aria-pressed="${f.sv.includes(k)}">${e} ${n}</button>`).join('')}</div></div>
     <div><label for="fp">Telefono (facoltativo)</label><input id="fp" type="tel" maxlength="30" value="${esc(f.ph)}"></div>
@@ -477,6 +477,32 @@ async function mountFormMap() {
   fmap.setView(ok ? [lat, lng] : g ? [g.lat, g.lng] : [39.9, 8.59], ok ? 16 : g ? 13 : 12); // senza campi: Oristano
   if (ok) setPin(lat, lng, true);
   fmap.on('click', e => setPin(e.latlng.lat, e.latlng.lng));
+}
+const fmsg = t => { const e = document.getElementById('fpos'); if (e) e.textContent = t; };
+// coordinate scritte o link di Google Maps / Apple Maps / OpenStreetMap incollati
+function parseCoords(t) {
+  const m = t.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/) || t.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/)
+    || t.match(/[?&](?:q|query|ll|daddr|destination|mlat)=(-?\d{1,2}\.\d+)(?:,|%2C|&mlon=)\s*(-?\d{1,3}\.\d+)/i) || t.match(/^\s*(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)\s*$/);
+  if (!m) return null;
+  const lat = +m[1], lng = +m[2];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+}
+// cerca l'indirizzo: OpenStreetMap (Nominatim), poi Photon; prova anche senza numero civico
+async function geocode(q) {
+  const tries = [q, q.replace(/\b\d+[a-z]?\b/gi, '').replace(/\s+,/g, ',').replace(/\s{2,}/g, ' ').trim()].filter((x, i, a) => x && a.indexOf(x) === i);
+  let failed = 0;
+  for (const t of tries) {
+    try {
+      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=it&countrycodes=it&q=' + encodeURIComponent(t))).json();
+      if (r.length) return r.map(x => ({lat: +x.lat, lng: +x.lon, label: x.display_name.split(', ').slice(0, 4).join(', ')}));
+    } catch { failed++; }
+    try {
+      const r = await (await fetch('https://photon.komoot.io/api/?limit=5&lang=it&lat=39.9&lon=8.6&q=' + encodeURIComponent(t))).json();
+      const f = (r.features || []).filter(x => x.properties?.countrycode === 'IT');
+      if (f.length) return f.map(x => { const p = x.properties; return {lat: x.geometry.coordinates[1], lng: x.geometry.coordinates[0], label: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.city || p.county].filter(Boolean).join(', ')}; });
+    } catch { failed++; }
+  }
+  return failed >= tries.length * 2 ? null : [];
 }
 function setPin(lat, lng, keep) {
   const el = document.getElementById('fmap'); if (!el || !fmap) return;
@@ -1062,14 +1088,20 @@ document.addEventListener('click', async e => {
   else if (a === 'editf') { const f = fd(b.dataset.f); fieldForm(f, f.g); }
   else if (a === 'svt') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   else if (a === 'geo') {
-    const q = document.getElementById('fa').value.trim(); if (!q) { toast('Scrivi prima l\'indirizzo'); return; }
-    b.disabled = true;
-    try {
-      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=it&countrycodes=it&q=' + encodeURIComponent(q))).json();
-      if (r[0]) setPin(+r[0].lat, +r[0].lon); else toast('Indirizzo non trovato: tocca la mappa nel punto giusto');
-    } catch { toast('Ricerca non riuscita: tocca la mappa nel punto giusto'); }
-    b.disabled = false;
+    const q = document.getElementById('fa').value.trim(), out = document.getElementById('fres');
+    if (!q) { fmsg('Scrivi prima l\'indirizzo, oppure incolla un link di Google Maps.'); return; }
+    const c = parseCoords(q);
+    if (c) { setPin(c[0], c[1]); out.innerHTML = ''; return; }
+    if (/goo\.gl|maps\.app/i.test(q)) { fmsg('I link brevi di Google Maps non contengono la posizione. In Google Maps tieni premuto sul campo, tocca le coordinate in alto per copiarle (es. 39.9036, 8.5869) e incollale qui.'); return; }
+    b.disabled = true; b.textContent = '…'; out.innerHTML = '';
+    const r = await geocode(q);
+    b.disabled = false; b.textContent = 'Cerca';
+    if (r === null) fmsg('Ricerca non riuscita (rete?). Tocca la mappa nel punto del campo.');
+    else if (!r.length) fmsg('Indirizzo non trovato. Prova con via e città, incolla il link del campo da Google Maps, oppure tocca la mappa.');
+    else if (r.length === 1) setPin(r[0].lat, r[0].lng);
+    else { out.innerHTML = '<p class="small mut">Quale di questi?</p>' + r.map((x, i) => `<button type="button" class="geor" data-act="geopick" data-lat="${x.lat}" data-lng="${x.lng}">${esc(x.label)}</button>`).join(''); fmsg('Scegli il risultato giusto qui sotto.'); }
   }
+  else if (a === 'geopick') { setPin(+b.dataset.lat, +b.dataset.lng); document.getElementById('fres').innerHTML = ''; }
   else if (a === 'geome') {
     if (!navigator.geolocation) { toast('Posizione non disponibile su questo telefono'); return; }
     b.disabled = true;
