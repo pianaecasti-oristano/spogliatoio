@@ -127,7 +127,8 @@ async function reload() {
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
     vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
-  cr.forEach(c => { if (byId[c.match_id]) byId[c.match_id].cu[c.player_id] = c.status; });
+  const off = new Set(P.filter(p => !p.act).map(p => p.id));
+  cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) m.cu[c.player_id] = c.status; });
   er.sort((a, b) => a.minute - b.minute).forEach(e => {
     const m = byId[e.match_id]; if (!m) return;
     if (e.kind === 'g') m.goals.push({id:e.id, p:e.player_id, a:e.assist_id, m:e.minute, o:!!e.own});
@@ -207,6 +208,8 @@ function vJoin() {
   if (!joinInfo) return '<div class="load">Controllo l\'invito…</div>';
   if (joinInfo.bad) return '<p class="card empty" style="margin-top:18px">Questo invito non è valido. Chiedi all\'admin un link nuovo.</p>';
   const free = joinInfo.free || [];
+  if (joinInfo.back) return `<div class="card" style="margin-top:18px"><p style="margin-bottom:12px">Eri in rosa come <b>${esc(joinInfo.back)}</b>. Tocca qui per rientrare: ritrovi presenze, gol e statistiche.</p>
+    <button class="btn" style="width:100%" data-act="join" data-p="">Rientra come ${esc(joinInfo.back)}</button></div>`;
   return `<h2>Chi sei?</h2>
     ${free.length ? `<p class="small mut" style="margin-bottom:10px">Se l'admin ti ha già messo in rosa, tocca il tuo nome: ritrovi presenze e gol.</p>
     <div class="card"><div class="chips">${free.map(p => `<button class="chip btnlike" data-act="join" data-p="${p.id}"><span class="av" style="background:${avc(p.id)}">${esc(p.name.slice(0, 2).toUpperCase())}</span>${esc(p.name)}</button>`).join('')}</div></div>

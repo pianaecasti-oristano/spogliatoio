@@ -539,3 +539,34 @@ begin
 end $$;
 revoke all on function public.set_captains from public, anon;
 grant execute on function public.set_captains to authenticated;
+
+-- ---------- rientro in rosa (dicembre 2026) ----------
+-- chi viene tolto dalla rosa esce dalle convocazioni delle partite in programma
+create or replace function public.tg_player_callups() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.active then
+    insert into callups(match_id, player_id)
+    select m.id, new.id from matches m where m.group_id = new.group_id and m.status = 'sched'
+    on conflict do nothing;
+  elsif tg_op = 'UPDATE' and old.active then
+    delete from callups c using matches m
+    where c.player_id = new.id and m.id = c.match_id and m.status = 'sched';
+  end if;
+  return new;
+end $$;
+
+delete from callups c using matches m, players p
+where m.id = c.match_id and m.status = 'sched' and p.id = c.player_id and not p.active;
+
+-- "member" vale solo per chi è ancora in rosa; "back" è il nome di chi era stato tolto e può rientrare
+create or replace function public.group_preview(p_code text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'id', g.id, 'name', g.name, 'descr', g.descr, 'color', g.color,
+    'member', exists (select 1 from players where group_id = g.id and user_id = auth.uid() and active),
+    'back', (select name from players where group_id = g.id and user_id = auth.uid() and not active limit 1),
+    'free', coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name)
+                      from players p where p.group_id = g.id and p.user_id is null and p.active), '[]'::json))
+  from groups g where g.invite_code = p_code;
+$$;
