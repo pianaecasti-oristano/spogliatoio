@@ -36,7 +36,7 @@ Deno.serve(async req => {
   if (!pref || !b.m) return new Response('skip');
   const { data: m } = await db.from('matches').select('*, groups(name)').eq('id', b.m).single();
   if (!m) return new Response('skip');
-  const { data: pls } = await db.from('players').select('id, name, user_id, active').eq('group_id', m.group_id);
+  const { data: pls } = await db.from('players').select('id, name, user_id, active, is_admin').eq('group_id', m.group_id);
   const pn = (id: string) => pls?.find(p => p.id === id)?.name ?? '?';
   const gname = m.groups?.name ?? 'Spogliatoio';
   const url = APP + '#m-' + m.id;
@@ -72,8 +72,8 @@ Deno.serve(async req => {
   }
   else if (b.t === 'end') { const s = await score(); title = `Finale: ${s.line}`; body = 'Vota l\'MVP nell\'app entro 48 ore.'; }
 
-  // destinatari: giocatori attivi del gruppo con un account, tranne chi ha fatto l'azione
-  const users = [...new Set((pls ?? []).filter(p => p.active && p.user_id && p.user_id !== b.by && (!only || only.includes(p.id))).map(p => p.user_id))];
+  // destinatari: giocatori attivi del gruppo con un account; chi ha fatto l'azione no, a meno che sia admin
+  const users = [...new Set((pls ?? []).filter(p => p.active && p.user_id && (p.user_id !== b.by || p.is_admin) && (!only || only.includes(p.id))).map(p => p.user_id))];
   if (!users.length) return new Response('nobody');
   const { data: prefs } = await db.from('notify_prefs').select('user_id, prefs').in('user_id', users);
   const off = new Set((prefs ?? []).filter(r => r.prefs?.[pref] === false).map(r => r.user_id));

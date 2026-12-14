@@ -1,4 +1,4 @@
-# Spogliatoio: come metterlo online
+# Terzo Tempo: come metterlo online
 
 App web (PWA) per organizzare il calcetto: gruppi con link d'invito, convocazioni, squadre, formazione, diretta con cronometro, tabellino, voto MVP per 48 ore, storico, statistiche, notifiche push e messaggi WhatsApp pronti. Nessun passaggio di build: sono file statici.
 

@@ -17,9 +17,17 @@ const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174
 
 /* ---------- stato ---------- */
 let sb = null, user = null, loaded = false, dirty = false;
-let P = [], G = [], M = [];
+let P = [], G = [], M = [], F = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
-let recovering = false, authInfo = '';
+let recovering = false, authInfo = '', authKnown = false;
+// schermata di avvio: resta almeno 1,2 s e sparisce quando l'app è pronta (al massimo dopo 6 s)
+const T0 = Date.now();
+function hideSplash() {
+  const s = document.getElementById('splash'); if (!s || s.dataset.out) return;
+  s.dataset.out = 1;
+  setTimeout(() => { s.classList.add('out'); setTimeout(() => s.remove(), 500); }, Math.max(0, 1200 - (Date.now() - T0)));
+}
+setTimeout(hideSplash, 6000);
 // notifiche push
 const NOTI = [['conv','Nuova partita','quando l\'admin crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
   ['full','Partita al completo','quando si arriva al numero giusto di giocatori'],['drop','Qualcuno non c\'è più','quando un confermato disdice'],
@@ -31,6 +39,7 @@ let authMode = 'in', authErr = '', joinInfo = null, joinCode = null, busy = fals
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pl = id => P.find(p => p.id === id) || {id, n:'?', r:3, pos:'J'};
 const nm = id => esc(pl(id).n);
+const injB = id => pl(id)?.inj ? ' <span class="inj" title="Infortunato" role="img" aria-label="infortunato">✚</span>' : '';
 const ini = id => esc(pl(id).n.slice(0, 2).toUpperCase());
 const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const avc = id => AVC[hash(id) % AVC.length];
@@ -113,19 +122,21 @@ async function db(q, ok) {
 async function reload() {
   if (!user) return;
   const t = n => sb.from(n).select('*');
-  const r = await Promise.all([t('groups'), t('players'), t('matches'), t('callups'), t('events'), t('votes')]);
+  const r = await Promise.all([t('groups'), t('players'), t('matches'), t('callups'), t('events'), t('votes'), t('fields')]);
   const bad = r.find(x => x.error);
   if (bad) { toast(errMsg(bad.error)); return; }
-  const [gr, pr, mr, cr, er, vr] = r.map(x => x.data);
+  const [gr, pr, mr, cr, er, vr, fr] = r.map(x => x.data);
+  F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
-  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active}));
-  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
+  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
+  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code, ru:g.rules || '',
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
-  M = mr.map(m => ({id:m.id, g:m.group_id, dt:Date.parse(m.starts_at), loc:m.location, fmt:m.fmt, st:m.status,
+  M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
     vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
-  cr.forEach(c => { if (byId[c.match_id]) byId[c.match_id].cu[c.player_id] = c.status; });
+  const off = new Set(P.filter(p => !p.act).map(p => p.id));
+  cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) m.cu[c.player_id] = c.status; });
   er.sort((a, b) => a.minute - b.minute).forEach(e => {
     const m = byId[e.match_id]; if (!m) return;
     if (e.kind === 'g') m.goals.push({id:e.id, p:e.player_id, a:e.assist_id, m:e.minute, o:!!e.own});
@@ -171,7 +182,8 @@ function vAuth() {
   const up = authMode === 'up';
   hd(`<div class="hero"><div class="kick">Calcetto tra amici</div><h1>${up ? 'Crea il tuo account' : 'Entra nello spogliatoio'}</h1>
     <p>Convocazioni, squadre, tabellino e voto del migliore in campo, condivisi con il tuo gruppo.</p></div>`);
-  return `${joinCode ? '<div class="banner"><b>Ti hanno invitato in un gruppo.</b><br><span class="small mut">Accedi o crea un account per entrare.</span></div>' : ''}
+  return `<img class="brand" src="icons/logo.png" alt="Terzo Tempo" width="520" height="561">
+    ${joinCode ? '<div class="banner"><b>Ti hanno invitato in un gruppo.</b><br><span class="small mut">Accedi o crea un account per entrare.</span></div>' : ''}
     <div class="card auth"><div class="seg" style="margin-bottom:14px">
       <button class="${!up ? 'on' : ''}" data-act="amode" data-v="in" style="flex:1">Accedi</button>
       <button class="${up ? 'on' : ''}" data-act="amode" data-v="up" style="flex:1">Registrati</button></div>
@@ -196,8 +208,8 @@ function vNewPass() {
 }
 
 function vSetup() {
-  hd(`<div class="hero"><h1>Quasi pronto</h1><p>Manca il collegamento al database.</p></div>`);
-  return `<div class="card" style="margin-top:18px"><p>Apri <b>config.js</b> e inserisci il Project URL e la chiave anon del progetto Supabase.</p></div>`;
+  hd(`<div class="hero"><h1>Connessione lenta</h1><p>L'app non si è caricata del tutto.</p></div>`);
+  return `<div class="card" style="margin-top:18px"><p style="margin-bottom:12px">Controlla di avere rete e riprova.</p><button class="btn" style="width:100%" onclick="location.reload()">Riprova</button></div>`;
 }
 
 function vJoin() {
@@ -205,6 +217,8 @@ function vJoin() {
   if (!joinInfo) return '<div class="load">Controllo l\'invito…</div>';
   if (joinInfo.bad) return '<p class="card empty" style="margin-top:18px">Questo invito non è valido. Chiedi all\'admin un link nuovo.</p>';
   const free = joinInfo.free || [];
+  if (joinInfo.back) return `<div class="card" style="margin-top:18px"><p style="margin-bottom:12px">Eri in rosa come <b>${esc(joinInfo.back)}</b>. Tocca qui per rientrare: ritrovi presenze, gol e statistiche.</p>
+    <button class="btn" style="width:100%" data-act="join" data-p="">Rientra come ${esc(joinInfo.back)}</button></div>`;
   return `<h2>Chi sei?</h2>
     ${free.length ? `<p class="small mut" style="margin-bottom:10px">Se l'admin ti ha già messo in rosa, tocca il tuo nome: ritrovi presenze e gol.</p>
     <div class="card"><div class="chips">${free.map(p => `<button class="chip btnlike" data-act="join" data-p="${p.id}"><span class="av" style="background:${avc(p.id)}">${esc(p.name.slice(0, 2).toUpperCase())}</span>${esc(p.name)}</button>`).join('')}</div></div>
@@ -272,16 +286,36 @@ function vPlayers() {
   gHead(g, 'Giocatori', `${g.pl.length} in rosa${g.d ? ' · ' + esc(g.d) : ''}`);
   return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
       const x = pl(p), s = stats(p, g.id);
-      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
+      return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${injB(p)}${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
         <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
     ${adm ? `<form class="row" id="addp" data-g="${g.id}" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
-    <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>
+    <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>`;
+}
+
+/* ---------- Gruppo: regole, invito, offrimi una birra ---------- */
+const RULES_EX = `1. Conferma o disdici entro il giorno prima della partita.
+2. Chi disdice all'ultimo cerca un sostituto.
+3. Il campo si divide tra i presenti e si paga prima di giocare.
+4. Al campo 10 minuti prima, scarpe già allacciate.
+5. Niente entrate pericolose: si gioca per divertirsi.
+6. Il terzo tempo non si salta.`;
+const DONATE = (CFG.DONATE_URL || '').trim();
+const donateCard = () => DONATE ? `<a class="donate" href="${esc(DONATE)}" target="_blank" rel="noopener"><span class="dic" aria-hidden="true">🍺</span><span><b>Ti piace Terzo Tempo?</b><br><span class="small">Offrimi una birra o un caffè: aiuta a tenere viva l'app.</span></span><span class="chev" aria-hidden="true">›</span></a>` : '';
+function vGroup() {
+  const g = curG();
+  gHead(g, 'Gruppo', g?.d ? esc(g.d) : '');
+  if (!g) return '<p class="card empty" style="margin-top:18px">Non sei ancora in un gruppo.</p>';
+  const adm = isAdm(g.id);
+  return `<h2>Regole del gruppo</h2><div class="card rules">${g.ru ? `<div class="rtext">${esc(g.ru)}</div>` : `<p class="empty" style="padding:6px 0">${adm ? 'Non hai ancora scritto le regole. Mettile qui: tutti i giocatori le trovano in questa scheda.' : "L'admin non ha ancora scritto le regole."}</p>`}
+    ${adm ? `<button class="btn sm ${g.ru ? 'ghost' : ''}" style="margin-top:12px" data-act="rules" data-g="${g.id}">${g.ru ? 'Modifica le regole' : 'Scrivi le regole'}</button>` : ''}</div>
     <h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo. Chi è "senza account" può prendersi il suo nome.</p>
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
-      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Spogliatoio: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
-    <h2>Gruppo</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>`;
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Terzo Tempo: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
+    <h2>Impostazioni</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>
+    ${donateCard()}
+    <img class="brand sm" src="icons/logo.png" alt="Terzo Tempo" width="520" height="561">`;
 }
 
 /* ---------- Statistiche ---------- */
@@ -317,7 +351,7 @@ function pCard(x, can) {
   const sk = x.sk, o = ovr(sk), c = grp(x.g)?.c || '#ff5b14';
   return `<div class="pcard" style="--pc:${c}">
     <div class="pc-top"><div class="pc-o"><b>${o ?? '?'}</b><span>${x.pos === 'J' ? 'JOLLY' : posName(x.pos).toUpperCase()}</span></div>
-      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}</b></div></div>
+      <div class="pc-n">${av(x.id, 'lg')}<b>${esc(x.n)}${injB(x.id)}</b></div></div>
     <div class="pc-sk">${SK.map(([k, , ab]) => `<div><b>${sk ? sk[k] : '–'}</b><span>${ab}</span><i><em style="width:${sk ? sk[k] * 10 : 0}%"></em></i></div>`).join('')}</div>
     ${can ? `<button class="btn" data-act="skills" data-p="${x.id}">${sk ? 'Aggiorna le capacità' : 'Imposta le tue capacità'}</button>`
       : sk ? '' : '<p class="small" style="opacity:.75;text-align:center">Capacità non ancora impostate.</p>'}
@@ -327,7 +361,7 @@ function vPlayer(id) {
   const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
   const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
   hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px">${av(id, 'lg')}<div><div class="kick" style="margin:0">${esc(g?.n)}</div><h1>${nm(id)}</h1>
-    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}</p></div></div></div>`);
+    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}${x.inj ? ' · <b style="color:#ff6b7f">infortunato</b>' : ''}</p></div></div></div>`);
   const ms = M.filter(m => m.g === x.g && m.st === 'done' && sideOf(m, id)).sort((a, b) => b.dt - a.dt);
   const gpm = s.pr ? (s.g / s.pr).toFixed(2).replace('.', ',') : '0';
   // serie di risultati
@@ -347,7 +381,8 @@ function vPlayer(id) {
         <span class="s">${[gl ? gl + (gl > 1 ? ' gol' : ' gol') : '', as ? as + ' assist' : '', mvp(m) === id ? 'MVP' : ''].filter(Boolean).join(' · ') || 'nessun gol o assist'}</span></span>
         <span class="score">${tdot(m.A.c)}${sc.a}–${sc.b}${tdot(m.B.c)}</span></a>`;
     }).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
-    ${adm ? `<button class="btn ghost" style="margin-top:22px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
+    ${(me || adm) && x.act ? `<button class="btn ghost ${x.inj ? '' : 'danger-t'}" style="margin-top:22px;width:100%" data-act="inj" data-p="${id}">${x.inj ? (me ? '✓ Sono guarito, togli infortunato' : '✓ Guarito, togli infortunato') : (me ? '✚ Sono infortunato' : '✚ Segna come infortunato')}</button>` : ''}
+    ${adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="editp" data-p="${id}">Modifica nome, ruolo, livello</button>
       ${x.uid && x.uid !== user.id && x.act && !x.adm ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="tpw0" data-p="${id}">Password provvisoria</button>` : ''}
       ${x.uid !== user.id && x.act ? `<button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="rmp0" data-p="${id}">Togli dalla rosa</button>` : ''}` : me ? '<p class="note">Il tuo ruolo preferito lo cambi dal Profilo.</p>' : ''}
     ${me ? vNotif() : ''}`;
@@ -363,9 +398,9 @@ function waMsgs(m) {
   const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
   const out = [];
   if (m.st !== 'done') {
-    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
+    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
     const y = who('present'), w = who('pending');
-    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? `\nMancano ${need - y.length} giocatori.` : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? (need - y.length === 1 ? '\nManca 1 giocatore.' : `\nMancano ${need - y.length} giocatori.`) : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
     if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 Ci ${need - c.y === 1 ? 'manca *1 giocatore*' : `mancano *${need - c.y} giocatori*`} per ${when.charAt(0).toLowerCase() + when.slice(1)} a ${m.loc}. Chi viene?\n👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*: ${m[t].p.map(p => pl(p).n).join(', ') || '—'}`).join('\n')}\n👉 ${url}`]);
@@ -384,14 +419,139 @@ function waModal(m, intro) {
     <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
 }
 
+/* ---------- Campi: mappa, indicazioni, servizi ---------- */
+const SV = [['spo','👕','Spogliatoi'],['doc','🚿','Docce'],['cal','♨️','Acqua calda'],['bag','🚻','Bagni'],['bar','☕','Bar'],['par','🅿️','Parcheggio'],
+  ['cop','🏠','Coperto'],['luc','💡','Luci per la sera'],['sin','🌱','Erba sintetica'],['def','❤️','Defibrillatore']];
+const PINI = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+const fd = id => id ? F.find(f => f.id === id) : null;
+const hasPos = f => f && f.lat != null && f.lng != null;
+const gmaps = f => hasPos(f) ? `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(f.ad || f.n)}`;
+const waze = f => `https://waze.com/ul?ll=${f.lat},${f.lng}&navigate=yes`;
+const amaps = f => `https://maps.apple.com/?daddr=${f.lat},${f.lng}`;
+const svChips = (sv, all) => (all ? SV : SV.filter(x => sv.includes(x[0]))).map(([k, e, n]) => `<span class="pill sv ${sv.includes(k) ? 'on' : ''}">${e} ${n}</span>`).join('');
+function fieldSel(gid, fid, loc) {
+  const fs = F.filter(f => f.g === gid), cur = fd(fid) ? fid : fs.find(f => f.n.toLowerCase() === (loc || '').trim().toLowerCase())?.id || (fs.length ? fs[0].id : '');
+  return `<div><label for="nfi">Campo</label><select id="nfi" onchange="document.getElementById('nlw').hidden = this.value !== ''">${fs.map(f => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${esc(f.n)}</option>`).join('')}<option value="" ${cur ? '' : 'selected'}>Altro campo (scrivi il nome)</option></select></div>
+    <div id="nlw" ${cur ? 'hidden' : ''}><label for="nl">Nome del campo</label><input id="nl" maxlength="60" value="${cur ? '' : esc(loc || '')}"></div>`;
+}
+function fieldVal() {
+  const f = fd(document.getElementById('nfi')?.value);
+  return f ? {field_id: f.id, location: f.n} : {field_id: null, location: (document.getElementById('nl')?.value || '').trim()};
+}
+function vFields() {
+  const g = curG();
+  if (!g) { gHead(null, 'Campi'); return noGroup(); }
+  const adm = isAdm(g.id), fs = F.filter(f => f.g === g.id), pos = fs.filter(hasPos);
+  const used = id => M.filter(m => m.fid === id).length;
+  gHead(g, 'Campi', fs.length ? `${fs.length} ${fs.length === 1 ? 'campo' : 'campi'} del gruppo` : '');
+  return `${pos.length ? `<div class="map" id="map" data-ids="${pos.map(f => f.id).join(',')}"></div>` : ''}
+    <div class="row"><h2>Dove giochiamo</h2>${adm ? `<button class="btn sm sp" data-act="newf" data-g="${g.id}" style="margin-top:18px">+ Nuovo campo</button>` : ''}</div>
+    <div class="stack">${fs.map(f => `<a class="card fcard" href="#f-${f.id}"><span class="fpin ${hasPos(f) ? '' : 'off'}">${PINI}</span><span style="flex:1;min-width:0"><b>${esc(f.n)}</b><br>
+      <span class="small mut">${esc(f.ad) || (adm ? 'Manca l\'indirizzo: tocca per completarlo' : 'Indirizzo non inserito')}${used(f.id) ? ` · ${used(f.id)} ${used(f.id) === 1 ? 'partita' : 'partite'}` : ''}</span>
+      ${f.sv.length ? `<span class="svs">${SV.filter(x => f.sv.includes(x[0])).map(x => `<span title="${x[2]}">${x[1]}</span>`).join('')}</span>` : ''}</span><span class="mut">›</span></a>`).join('')
+      || `<p class="card empty">Nessun campo ancora.${adm ? ' Aggiungi quelli dove giocate: indirizzo, mappa e servizi.' : ' L\'admin del gruppo può aggiungerli.'}</p>`}</div>`;
+}
+function vField(id) {
+  const f = fd(id); if (!f) return loaded ? vFields() : '';
+  const adm = isAdm(f.g), ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const ms = M.filter(m => m.fid === f.id), nx = ms.filter(m => m.st === 'sched').sort((a, b) => a.dt - b.dt)[0];
+  hd(`<div class="hero"><div class="kick">Campo</div><h1>${esc(f.n)}</h1>${f.ad ? `<p>${esc(f.ad)}</p>` : ''}</div>`);
+  return `${hasPos(f) ? `<div class="map" id="map" data-ids="${f.id}"></div>
+      <div class="dirs"><a class="btn" target="_blank" rel="noopener" href="${gmaps(f)}">${PINI} Google Maps</a><a class="btn ghost" target="_blank" rel="noopener" href="${waze(f)}">Waze</a>${ios ? `<a class="btn ghost" target="_blank" rel="noopener" href="${amaps(f)}">Mappe</a>` : ''}</div>`
+    : `<p class="card empty" style="margin-top:18px">Posizione non ancora inserita.${f.ad ? ` <a href="${gmaps(f)}" target="_blank" rel="noopener">Cerca l'indirizzo su Google Maps</a>` : ''}</p>`}
+    <h2>Servizi</h2><div class="card"><div class="svwrap">${svChips(f.sv, true)}</div></div>
+    ${f.ph || f.no ? `<h2>Info</h2><div class="card">${f.ph ? `<p>📞 <a href="tel:${esc(f.ph.replace(/[^+\d]/g, ''))}">${esc(f.ph)}</a></p>` : ''}${f.no ? `<p class="small" style="white-space:pre-wrap;margin-top:${f.ph ? 8 : 0}px">${esc(f.no)}</p>` : ''}</div>` : ''}
+    ${nx ? `<h2>Prossima partita qui</h2><div class="stack">${matchCard(nx)}</div>` : ''}
+    <p class="note">${ms.filter(m => m.st === 'done').length} partite giocate qui.</p>
+    ${adm ? `<button class="btn ghost" style="margin-top:18px;width:100%" data-act="editf" data-f="${f.id}">Modifica campo</button>
+      <button class="btn ghost danger-t" style="margin-top:10px;width:100%" data-act="delf0" data-f="${f.id}">Elimina campo</button>` : ''}`;
+}
+function fieldForm(f, gid) {
+  f = f || {n:'', ad:'', lat:null, lng:null, sv:[], ph:'', no:''};
+  modal(`<h3 style="font-size:26px">${f.id ? 'Modifica campo' : 'Nuovo campo'}</h3><form id="fdf" data-f="${f.id || ''}" data-g="${gid}">
+    <div><label for="fn">Nome</label><input id="fn" required maxlength="60" value="${esc(f.n)}" placeholder="Es. Campo Sa Rodia"></div>
+    <div><label for="fa">Indirizzo</label><div class="row" style="flex-wrap:nowrap"><input id="fa" maxlength="200" value="${esc(f.ad)}" placeholder="Via, città, o link di Google Maps"><button type="button" class="btn ghost" data-act="geo">Cerca</button></div><div id="fres" class="geores"></div></div>
+    <div class="map sm" id="fmap" data-lat="${f.lat ?? ''}" data-lng="${f.lng ?? ''}"></div>
+    <p class="small mut" id="fpos">${hasPos(f) ? 'Posizione segnata. Tocca la mappa per spostarla.' : 'Cerca l\'indirizzo, incolla il link del campo da Google Maps, oppure tocca la mappa nel punto giusto.'}</p>
+    <button type="button" class="btn ghost" style="width:100%" data-act="geome">📍 Sono al campo: usa la mia posizione</button>
+    <div><label>Servizi</label><div class="svwrap">${SV.map(([k, e, n]) => `<button type="button" class="pill sv ${f.sv.includes(k) ? 'on' : ''}" data-act="svt" data-k="${k}" aria-pressed="${f.sv.includes(k)}">${e} ${n}</button>`).join('')}</div></div>
+    <div><label for="fp">Telefono (facoltativo)</label><input id="fp" type="tel" maxlength="30" value="${esc(f.ph)}"></div>
+    <div><label for="fno">Note (facoltative)</label><textarea id="fno" maxlength="500" rows="3" placeholder="Prezzo, come prenotare, ingresso…">${esc(f.no)}</textarea></div>
+    <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  setTimeout(mountFormMap, 60);
+}
+// mappe (Leaflet + OpenStreetMap), caricate solo quando servono
+let LL = null, maps = [];
+const leaflet = () => LL || (LL = new Promise((ok, ko) => {
+  const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet/leaflet.css'; document.head.append(c);
+  const s = document.createElement('script'); s.src = 'vendor/leaflet/leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { LL = null; ko(); }; document.head.append(s);
+}));
+const pinIcon = L => L.divIcon({className: 'mpin', html: '<span></span>', iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28]});
+const tiles = L => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'});
+async function mountMaps() {
+  maps.forEach(x => x.remove()); maps = [];
+  const el = document.getElementById('map'); if (!el) return;
+  let L; try { L = await leaflet(); } catch { el.innerHTML = '<p class="small mut" style="padding:14px">Mappa non disponibile senza rete.</p>'; return; }
+  if (!el.isConnected) return;
+  const fs = el.dataset.ids.split(',').map(fd).filter(hasPos);
+  const mp = L.map(el, {scrollWheelZoom: false}); maps.push(mp); tiles(L).addTo(mp);
+  fs.forEach(f => { const mk = L.marker([f.lat, f.lng], {icon: pinIcon(L)}).addTo(mp); if (fs.length > 1) mk.bindPopup(`<b>${esc(f.n)}</b><br><a href="#f-${f.id}">Apri</a> · <a href="${gmaps(f)}" target="_blank" rel="noopener">Indicazioni</a>`); });
+  if (fs.length === 1) mp.setView([fs[0].lat, fs[0].lng], 16); else mp.fitBounds(fs.map(f => [f.lat, f.lng]), {padding: [30, 30], maxZoom: 15});
+}
+let fmap = null, fmk = null;
+async function mountFormMap() {
+  const el = document.getElementById('fmap'); if (!el) return;
+  let L; try { L = await leaflet(); } catch { el.hidden = true; return; }
+  if (fmap) fmap.remove();
+  const lat = parseFloat(el.dataset.lat), lng = parseFloat(el.dataset.lng), ok = !isNaN(lat) && !isNaN(lng);
+  const g = F.filter(f => f.g === document.getElementById('fdf').dataset.g && hasPos(f))[0];
+  fmap = L.map(el); tiles(L).addTo(fmap); fmk = null;
+  fmap.setView(ok ? [lat, lng] : g ? [g.lat, g.lng] : [39.9, 8.59], ok ? 16 : g ? 13 : 12); // senza campi: Oristano
+  if (ok) setPin(lat, lng, true);
+  fmap.on('click', e => setPin(e.latlng.lat, e.latlng.lng));
+}
+const fmsg = t => { const e = document.getElementById('fpos'); if (e) e.textContent = t; };
+// coordinate scritte o link di Google Maps / Apple Maps / OpenStreetMap incollati
+function parseCoords(t) {
+  const m = t.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/) || t.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/)
+    || t.match(/[?&](?:q|query|ll|daddr|destination|mlat)=(-?\d{1,2}\.\d+)(?:,|%2C|&mlon=)\s*(-?\d{1,3}\.\d+)/i) || t.match(/^\s*(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)\s*$/);
+  if (!m) return null;
+  const lat = +m[1], lng = +m[2];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+}
+// cerca l'indirizzo: OpenStreetMap (Nominatim), poi Photon; prova anche senza numero civico
+async function geocode(q) {
+  const tries = [q, q.replace(/\b\d+[a-z]?\b/gi, '').replace(/\s+,/g, ',').replace(/\s{2,}/g, ' ').trim()].filter((x, i, a) => x && a.indexOf(x) === i);
+  let failed = 0;
+  for (const t of tries) {
+    try {
+      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=it&countrycodes=it&q=' + encodeURIComponent(t))).json();
+      if (r.length) return r.map(x => ({lat: +x.lat, lng: +x.lon, label: x.display_name.split(', ').slice(0, 4).join(', ')}));
+    } catch { failed++; }
+    try {
+      const r = await (await fetch('https://photon.komoot.io/api/?limit=5&lang=it&lat=39.9&lon=8.6&q=' + encodeURIComponent(t))).json();
+      const f = (r.features || []).filter(x => x.properties?.countrycode === 'IT');
+      if (f.length) return f.map(x => { const p = x.properties; return {lat: x.geometry.coordinates[1], lng: x.geometry.coordinates[0], label: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.city || p.county].filter(Boolean).join(', ')}; });
+    } catch { failed++; }
+  }
+  return failed >= tries.length * 2 ? null : [];
+}
+function setPin(lat, lng, keep) {
+  const el = document.getElementById('fmap'); if (!el || !fmap) return;
+  el.dataset.lat = lat.toFixed(6); el.dataset.lng = lng.toFixed(6);
+  if (fmk) fmk.setLatLng([lat, lng]); else fmk = window.L.marker([lat, lng], {icon: pinIcon(window.L), draggable: true}).addTo(fmap).on('dragend', e => { const p = e.target.getLatLng(); setPin(p.lat, p.lng, true); });
+  if (!keep) fmap.setView([lat, lng], Math.max(fmap.getZoom(), 16));
+  document.getElementById('fpos').textContent = 'Posizione segnata. Trascina il segnaposto per correggerla.';
+}
+
+const mTabs = m => [['conv','Convocati'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','MVP']];
 function vMatch(id) {
   const m = mt(id); if (!m) return loaded ? vMatches() : '';
-  const g = grp(m.g), tabs = [['conv','Convocazioni'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','Voto MVP']];
+  const g = grp(m.g), tabs = mTabs(m);
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
-  hd(`<div class="hero" style="padding-bottom:14px"><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1>
-    <p>${esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
-    <button class="wabtn" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg> Avvisa su WhatsApp</button>
-    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
+  hd(`<div class="hero mhero"><div class="mtop"><div><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1></div><button class="wabtn sm" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg><span>Avvisa</span></button></div>
+    <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
+    <div class="tabs ul" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === t}" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
   return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
 
@@ -399,7 +559,7 @@ function tConv(m) {
   const c = counts(m), lock = m.st === 'done', adm = isAdm(m.g), me = meIn(m.g);
   const row = p => {
     const v = m.cu[p], ed = !lock && (adm || p === me);
-    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
+    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${injB(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
       <div class="seg" role="group" aria-label="Risposta di ${nm(p)}">
         <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
         <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
@@ -410,28 +570,30 @@ function tConv(m) {
   return `<h2>Chi c'è</h2><div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.n} assenti · ${c.w} in attesa</span></div>
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
-    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca.' : `Mancano ${need - c.y} giocatori.`}</p></div>
+    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
     ${adm ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
 
-function chip(p, drag) {
+function chip(p, drag, m) {
   const r = pl(p).r;
   const ps = pl(p).pos;
-  return `<button class="chip ${sel === p ? 'sel' : ''}" ${drag ? `data-drag="${p}"` : 'tabindex="-1"'}>${av(p)}${nm(p)}${ps !== 'J' ? `<span class="ps" title="${posName(ps)}">${ps}</span>` : ''} <i class="lv" title="Livello ${r} su 5">${'●'.repeat(r)}${'○'.repeat(5 - r)}</i></button>`;
+  return `<button class="chip ${sel === p ? 'sel' : ''}" ${drag ? `data-drag="${p}"` : 'tabindex="-1"'}>${av(p)}${nm(p)}${m ? capB(m, p) : ''}${injB(p)}${ps !== 'J' ? `<span class="ps" title="${posName(ps)}">${ps}</span>` : ''} <i class="lv" title="Livello ${r} su 5">${'●'.repeat(r)}${'○'.repeat(5 - r)}</i></button>`;
 }
 
 function tSq(m) {
   const pres = Object.keys(m.cu).filter(p => m.cu[p] === 'present');
   const free = byPres(pres.filter(p => !sideOf(m, p)), m.g);
-  const ed = isAdm(m.g) && m.st !== 'done';
+  const ed = canT(m) && m.st !== 'done', adm = isAdm(m.g);
   const f = t => m[t].p.reduce((s, p) => s + pl(p).r, 0);
   const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed ? 'tap' : ''}" data-zone="${k}">
     <div class="zh">${c ? tdot(c) : ''}${title} <span class="mut">${list.length}</span>${c ? `<span class="f">forza ${f(k)}</span>` : ''}</div>
-    <div class="chips">${list.map(p => chip(p, ed)).join('') || `<span class="small mut">${ed ? 'Trascina qui i giocatori' : 'Nessuno'}</span>`}</div></div>`;
+    <div class="chips">${list.map(p => chip(p, ed, m)).join('') || `<span class="small mut">${ed ? 'Trascina qui i giocatori' : 'Nessuno'}</span>`}</div></div>`;
+  const caps = m.caps.filter(p => pl(p)?.id);
   return `<div class="row"><h2>Componi le squadre</h2></div>
-    ${ed ? `<p class="small mut" style="margin-bottom:10px">Trascina i giocatori, oppure tocca un giocatore e poi la squadra.</p>` : '<p class="lock" style="margin-bottom:10px">Solo l\'admin può comporre le squadre.</p>'}
+    ${m.st !== 'done' && (adm || caps.length) ? `<div class="card caps"><span><span class="small mut">Capitani</span><br><b>${caps.map(p => nm(p)).join(' e ') || 'nessuno'}</b></span>${adm ? `<button class="btn sm ghost" data-act="caps" data-m="${m.id}">${caps.length ? 'Cambia' : 'Scegli'}</button>` : ''}</div>` : ''}
+    ${ed ? `<p class="small mut" style="margin-bottom:10px">Trascina i giocatori, oppure tocca un giocatore e poi la squadra.</p>` : `<p class="lock" style="margin-bottom:10px">${caps.length ? 'Solo l\'admin e i capitani possono' : 'Solo l\'admin può'} comporre le squadre.</p>`}
     <div class="zones">
       ${zone('A', colName(m.A.c), m.A.c, m.A.p)}
       ${zone('B', colName(m.B.c), m.B.c, m.B.p)}
@@ -474,7 +636,7 @@ function pitch(m, ed) {
 }
 
 function tForm(m) {
-  const ed = isAdm(m.g) && m.st !== 'done', tm = m[ft], need = m.fmt;
+  const ed = canT(m) && m.st !== 'done', tm = m[ft], need = m.fmt;
   const bench = t => m[t].p.slice(need).map(nm).join(', ');
   const mods = MOD[m.fmt].includes(tm.f) ? MOD[m.fmt] : [tm.f, ...MOD[m.fmt]];
   return `<h2>Formazione</h2>
@@ -484,7 +646,7 @@ function tForm(m) {
       <select id="mod" data-m="${m.id}">${mods.map(x => `<option ${x === tm.f ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <label style="margin-top:12px">Colore casacca</label>
       <div class="sw">${COL.map(c => `<button aria-label="${c.n}" title="${c.n}" class="${c.c === tm.c ? 'on' : ''}" style="background:${c.c}" data-act="col" data-m="${m.id}" data-c="${c.c}" ${c.c === m[ft === 'A' ? 'B' : 'A'].c ? 'disabled' : ''}></button>`).join('')}</div>
-    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin può cambiare modulo e colori.</p>`}
+    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin e i capitani possono cambiare modulo e colori.</p>`}
     ${pitch(m, ed)}
     ${ed ? '<p class="small mut" style="margin-top:8px">Tocca due giocatori della stessa squadra per scambiarli di posizione. Il primo della lista va in porta.</p>' : ''}
     ${['A','B'].map(t => bench(t) ? `<p class="small" style="margin-top:6px"><b>Panchina ${colName(m[t].c)}:</b> ${bench(t)}</p>` : '').join('')}
@@ -650,7 +812,7 @@ function nAsk() {
     t = 'Ricevi convocazioni, promemoria, chi disdice e i gol in diretta anche quando non sei al campo.';
     a = `<button class="btn sm" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva'}</button>`;
   } else if (ios && !standalone()) {
-    t = 'Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b> (il quadrato con la freccia), poi <b>Aggiungi a schermata Home</b>. Apri l\'app da lì e attivale.';
+    t = 'Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b> (il quadrato con la freccia), poi <b>Aggiungi a schermata Home</b>. Apri l\'app da lì e attivale.';
     a = '';
   } else return '';
   return `<div class="card nask"><b>Attiva le notifiche</b><p class="small" style="margin:4px 0 10px">${t}</p><div class="row">${a}<button class="btn sm ghost" data-act="nlater">Più tardi</button></div></div>`;
@@ -659,9 +821,9 @@ function nAsk() {
 function vNotif() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   let h;
-  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
+  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
     : '<p class="small">Questo browser non supporta le notifiche. Prova con Chrome.</p>';
-  else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Spogliatoio. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
+  else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Terzo Tempo. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
   else if (pushOn === null) h = '<p class="small mut">Controllo…</p>';
   else if (!pushOn) h = `<p class="small mut" style="margin-bottom:10px">Convocazioni, promemoria, chi disdice e la diretta dei gol anche quando non sei al campo.</p><button class="btn" style="width:100%" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva le notifiche'}</button>`;
   else h = `<div class="ntogs">${NOTI.map(([k, n, d]) => `<button type="button" class="ntog ${npref[k] === false ? '' : 'on'}" data-act="npref" data-k="${k}" aria-pressed="${npref[k] !== false}"><span><b>${n}</b><br><span class="small mut">${d}</span></span><span class="swt"></span></button>`).join('')}</div>
@@ -687,7 +849,7 @@ function vProfile() {
     <div class="stack">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
       <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
     ${joinForm()}
-    ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Spogliatoio alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
+    ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Terzo Tempo alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
       : ios ? '<p class="small">Su iPhone: in Safari tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi a schermata Home</b>.</p>'
       : '<p class="small">Dal menu del browser (i tre puntini) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'}</div>`}
     ${mine.length ? `<h2>Il tuo ruolo preferito</h2><div class="card"><div class="lvsel pos" role="group" aria-label="Ruolo preferito">${POS.map(([k, n]) => `<button type="button" class="${k === myPos ? 'on' : ''}" data-act="mypos" data-v="${k}">${n}</button>`).join('')}</div>
@@ -697,7 +859,8 @@ function vProfile() {
     <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
       <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
-    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>`;
+    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>
+    ${donateCard()}`;
 }
 
 /* ---------- render ---------- */
@@ -715,18 +878,23 @@ function render() {
   else if (r.startsWith('pl-')) { h = vPlayer(r.slice(3)); gid = pl(r.slice(3)).g; }
   else if (r === 'giocatori') { h = vPlayers(); gid = curG()?.id; }
   else if (r === 'stats') { h = vStats(); gid = curG()?.id; }
+  else if (r === 'campi') { h = vFields(); gid = curG()?.id; }
+  else if (r === 'gruppo') { h = vGroup(); gid = curG()?.id; }
+  else if (r.startsWith('f-')) { h = vField(r.slice(2)); gid = fd(r.slice(2))?.g; }
   else if (r === 'profilo') h = vProfile();
   else { h = vMatches(); gid = curG()?.id; }
   document.getElementById('app').innerHTML = h;
+  if (!sb || (authKnown && (!user || loaded))) hideSplash();
+  mountMaps();
   nav.hidden = !user;
   syncWake();
   const tb = document.querySelector('.tabs .on');
   if (tb && (tb.offsetLeft + tb.offsetWidth > tb.parentElement.scrollLeft + tb.parentElement.clientWidth || tb.offsetLeft < tb.parentElement.scrollLeft)) tb.parentElement.scrollLeft = tb.offsetLeft - 16;
-  const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : null;
+  const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : r.startsWith('f-') ? (back || '#campi') : null;
   document.getElementById('bk').innerHTML = user && top ? `<a class="back" href="${top}" aria-label="Indietro" style="display:grid;place-items:center;text-decoration:none">‹</a>` : '';
   document.getElementById('role').innerHTML = gid && isAdm(gid) ? 'Ruolo: <b>Admin</b>' : gid ? 'Giocatore' : '';
   document.getElementById('role').style.display = gid ? '' : 'none';
-  const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r;
+  const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r.startsWith('f-') ? (back?.startsWith('#m-') ? 'home' : 'campi') : r;
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.n === sec));
 }
 function go() {
@@ -741,6 +909,7 @@ function go() {
   if (h.startsWith('g-')) { setG(h.slice(2)); h = 'home'; history.replaceState(null, '', '#home'); }
   if (h === 'storico') { h = 'home'; history.replaceState(null, '', '#home'); }
   if (h.startsWith('m-')) { const m = mt(h.slice(2)); if (m) setG(m.g); }
+  if (h.startsWith('f-')) { const f = fd(h.slice(2)); if (f) setG(f.g); back = route.startsWith('m-') ? '#' + route : route.startsWith('f-') ? back : null; }
   if (h.startsWith('pl-')) { const p = P.find(x => x.id === h.slice(3)); if (p) setG(p.g); back = ['stats', 'giocatori', 'profilo'].includes(route) ? '#' + route : route.startsWith('pl-') ? back : null; }
   if (h !== route) { sel = null; dsel = null; lg = null; document.getElementById('ov').classList.remove('open'); window.scrollTo(0, 0); }
   route = h;
@@ -762,7 +931,10 @@ async function loadJoin() {
 }
 
 /* ---------- azioni ---------- */
-const saveTeams = m => db(sb.from('matches').update({team_a: m.A, team_b: m.B}).eq('id', m.id));
+const saveTeams = m => db(sb.rpc('set_teams', {p_match: m.id, p_a: m.A, p_b: m.B}));
+// può comporre le squadre: admin, chi ha creato la partita, i capitani scelti dall'admin
+const canT = m => isAdm(m.g) || (m.cb && m.cb === user?.id) || m.caps.includes(meIn(m.g));
+const capB = (m, p) => m.caps.includes(p) ? ' <span class="capb" title="Capitano">C</span>' : '';
 function moveP(m, p, z) {
   m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p);
   if (z === 'A' || z === 'B') m[z].p.push(p);
@@ -783,7 +955,7 @@ function balance(m) {
   });
   render(); saveTeams(m); toast(`Squadre bilanciate: forza ${sa} contro ${sb_}${gk.length === 2 ? ', un portiere per parte' : ''}`);
 }
-function modal(html) { document.getElementById('sheet').innerHTML = html; document.getElementById('ov').classList.add('open'); setTimeout(() => document.querySelector('#sheet input')?.focus(), 50); }
+function modal(html) { const sh = document.getElementById('sheet'); sh.innerHTML = html; sh.scrollTop = 0; document.getElementById('ov').classList.add('open'); setTimeout(() => document.querySelector('#sheet input')?.focus(), 50); }
 function closeModal() { document.getElementById('ov').classList.remove('open'); if (dirty) safeRender(); }
 
 let suppress = false;
@@ -801,7 +973,7 @@ document.addEventListener('click', async e => {
   }
   const a = b.dataset.act;
   if (a === 'amode') { authMode = b.dataset.v; authErr = ''; authInfo = ''; render(); }
-  else if (a === 'tab') { mtab[m.id] = b.dataset.t; sel = null; dsel = null; render(); }
+  else if (a === 'tab') { goTab(m, b.dataset.t); }
   else if (a === 'cu') {
     const p = b.dataset.p, v = b.dataset.v;
     if (!p || m.cu[p] === v) return;
@@ -940,14 +1112,57 @@ document.addEventListener('click', async e => {
     if (gid) { localStorage.removeItem('joinCode'); joinCode = null; await reload(); location.hash = 'g-' + gid; toast('Sei nel gruppo!'); }
   }
   else if (a === 'share') {
-    const g = grp(b.dataset.g), url = inviteUrl(g), text = `Entra nel gruppo "${g.n}" su Spogliatoio`;
-    if (navigator.share) { try { await navigator.share({title: 'Spogliatoio', text, url}); } catch {} }
+    const g = grp(b.dataset.g), url = inviteUrl(g), text = `Entra nel gruppo "${g.n}" su Terzo Tempo`;
+    if (navigator.share) { try { await navigator.share({title: 'Terzo Tempo', text, url}); } catch {} }
     else { try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { toast('Copia il link qui sopra'); } }
   }
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
+  else if (a === 'caps') {
+    const m = mt(b.dataset.m), pres = byPres(Object.keys(m.cu).filter(p => m.cu[p] !== 'absent'), m.g);
+    modal(`<h3 style="font-size:26px">Capitani</h3><p class="small mut" style="margin-top:4px">Fino a due. Possono comporre le squadre, scegliere colori e modulo di questa partita.</p>
+      <form id="capf" data-m="${m.id}"><div class="capl">${pres.map(p => `<label class="check"><input type="checkbox" value="${p}" ${m.caps.includes(p) ? 'checked' : ''}> ${nm(p)}${pl(p).uid ? '' : ' <span class="small mut">(senza account)</span>'}</label>`).join('')}</div>
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
+  else if (a === 'inj') {
+    const p = pl(b.dataset.p), val = !p.inj; p.inj = val; render();
+    if (!await db(sb.rpc('set_injured', {p_player: p.id, p_val: val}), val ? `${p.n} segnato come infortunato` : `${p.n} di nuovo disponibile`)) { p.inj = !val; render(); }
+  }
+  else if (a === 'newf') fieldForm(null, b.dataset.g);
+  else if (a === 'editf') { const f = fd(b.dataset.f); fieldForm(f, f.g); }
+  else if (a === 'svt') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  else if (a === 'geo') {
+    const q = document.getElementById('fa').value.trim(), out = document.getElementById('fres');
+    if (!q) { fmsg('Scrivi prima l\'indirizzo, oppure incolla un link di Google Maps.'); return; }
+    const c = parseCoords(q);
+    if (c) { setPin(c[0], c[1]); out.innerHTML = ''; return; }
+    if (/goo\.gl|maps\.app/i.test(q)) { fmsg('I link brevi di Google Maps non contengono la posizione. In Google Maps tieni premuto sul campo, tocca le coordinate in alto per copiarle (es. 39.9036, 8.5869) e incollale qui.'); return; }
+    b.disabled = true; b.textContent = '…'; out.innerHTML = '';
+    const r = await geocode(q);
+    b.disabled = false; b.textContent = 'Cerca';
+    if (r === null) fmsg('Ricerca non riuscita (rete?). Tocca la mappa nel punto del campo.');
+    else if (!r.length) fmsg('Indirizzo non trovato. Prova con via e città, incolla il link del campo da Google Maps, oppure tocca la mappa.');
+    else if (r.length === 1) setPin(r[0].lat, r[0].lng);
+    else { out.innerHTML = '<p class="small mut">Quale di questi?</p>' + r.map((x, i) => `<button type="button" class="geor" data-act="geopick" data-lat="${x.lat}" data-lng="${x.lng}">${esc(x.label)}</button>`).join(''); fmsg('Scegli il risultato giusto qui sotto.'); }
+  }
+  else if (a === 'geopick') { setPin(+b.dataset.lat, +b.dataset.lng); document.getElementById('fres').innerHTML = ''; }
+  else if (a === 'geome') {
+    if (!navigator.geolocation) { toast('Posizione non disponibile su questo telefono'); return; }
+    b.disabled = true;
+    navigator.geolocation.getCurrentPosition(p => { b.disabled = false; setPin(p.coords.latitude, p.coords.longitude); },
+      () => { b.disabled = false; toast('Non riesco a leggere la posizione: controlla il permesso'); }, {enableHighAccuracy: true, timeout: 15000});
+  }
+  else if (a === 'delf0') {
+    const f = fd(b.dataset.f), n = M.filter(m => m.fid === f.id).length;
+    modal(`<h3 style="font-size:26px">Eliminare ${esc(f.n)}?</h3><p class="small mut" style="margin-top:6px">${n ? `Le ${n} partite giocate qui restano, con il nome del campo, ma senza mappa e servizi.` : 'Il campo sparisce dall\'elenco.'}</p>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp" data-act="delf" data-f="${f.id}">Elimina</button></div>`);
+  }
+  else if (a === 'delf') {
+    closeModal(); const f = fd(b.dataset.f);
+    if (await db(sb.from('fields').delete().eq('id', f.id), 'Campo eliminato')) { location.hash = 'campi'; await reload(); }
+  }
   else if (a === 'nlater') { localStorage.setItem('nask', Date.now()); render(); }
   else if (a === 'pushoff') pushDisable();
   else if (a === 'npref') {
@@ -997,7 +1212,7 @@ document.addEventListener('click', async e => {
     const p = pl(b.dataset.p); b.disabled = true;
     const {data, error} = await sb.rpc('admin_temp_password', {p_player: p.id});
     if (error || !data) { closeModal(); toast(error ? errMsg(error) : 'Non è stato possibile'); return; }
-    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Spogliatoio: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
+    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Terzo Tempo: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
     modal(`<h3 style="font-size:26px">Password di ${esc(p.n)}</h3><p class="small mut" style="margin-top:6px">Mandala solo a questo giocatore. Al primo accesso dovrà sceglierne una nuova.</p>
       <div class="tpw" id="tpwv">${esc(data)}</div>
       <div class="row"><a class="btn sp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Manda su WhatsApp</a><button class="btn ghost" data-act="tpwc" data-v="${esc(data)}">Copia</button></div>
@@ -1014,14 +1229,14 @@ document.addEventListener('click', async e => {
     const nx = Date.now() + 7 * DAY, last = M.filter(x => x.g === b.dataset.g).sort((x, y) => x.dt - y.dt).at(-1);
     modal(`<h3 style="font-size:26px">Nuova partita</h3><p class="small mut" style="margin-top:4px">${esc(grp(b.dataset.g).n)}. Tutta la rosa riceve la convocazione.</p>
       <form id="nmf" data-g="${b.dataset.g}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(nx)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${last ? hm(last.dt) : '21:00'}"></div></div>
-      <div><label for="nl">Campo</label><input id="nl" required value="${esc(last?.loc || '')}"></div>
+      ${fieldSel(b.dataset.g, last?.fid, last?.loc)}
       <div><label for="nf">Formato</label><select id="nf">${[5,7,8].map(f => `<option value="${f}" ${last?.fmt === f ? 'selected' : ''}>${f === 5 ? 'Calcetto a 5' : 'Calcio a ' + f}</option>`).join('')}</select></div>
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Crea e convoca</button></div></form>`);
   }
   else if (a === 'editm') {
     modal(`<h3 style="font-size:26px">Modifica partita</h3>
       <form id="emf" data-m="${m.id}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(m.dt)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${hm(m.dt)}"></div></div>
-      <div><label for="nl">Campo</label><input id="nl" required value="${esc(m.loc)}"></div>
+      ${fieldSel(m.g, m.fid, m.loc)}
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
   }
   else if (a === 'newg') {
@@ -1036,6 +1251,13 @@ document.addEventListener('click', async e => {
       <div><label>Colore</label><div class="sw" id="gcs" data-v="${g.c}">${COL.filter(c => !light(c.c)).map(c => `<button type="button" aria-label="${c.n}" class="${c.c === g.c ? 'on' : ''}" style="background:${c.c}" data-act="gcol" data-c="${c.c}"></button>`).join('')}</div></div>
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
   }
+  else if (a === 'rules') {
+    const g = grp(b.dataset.g);
+    modal(`<h3 style="font-size:26px">Regole del gruppo</h3><form id="rgf" data-g="${g.id}"><div><label for="gru">Una regola per riga</label><textarea id="gru" rows="10" maxlength="3000">${esc(g.ru)}</textarea></div>
+      ${g.ru ? '' : '<button type="button" class="btn ghost sm" data-act="rulex">Parti da un esempio</button>'}
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
+  else if (a === 'rulex') { document.getElementById('gru').value = RULES_EX; b.remove(); }
   else if (a === 'gcol') { const w = document.getElementById('gcs'); w.dataset.v = b.dataset.c; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
 });
 
@@ -1073,6 +1295,28 @@ document.addEventListener('submit', async e => {
     render(); const re = document.getElementById('re'); if (re) re.value = email;
     return;
   }
+  if (f.id === 'fdf') {
+    const me = document.getElementById('fmap'), lat = parseFloat(me?.dataset.lat), lng = parseFloat(me?.dataset.lng);
+    const row = {name: v('fn').trim(), address: v('fa').trim(), lat: isNaN(lat) ? null : lat, lng: isNaN(lng) ? null : lng,
+      services: [...f.querySelectorAll('.sv.on')].map(x => x.dataset.k), phone: v('fp').trim(), notes: v('fno').trim()};
+    if (!row.name) return;
+    if (btn) btn.disabled = true;
+    const id = f.dataset.f;
+    const r = id ? await db(sb.from('fields').update(row).eq('id', id), 'Campo aggiornato')
+      : await db(sb.from('fields').insert({...row, group_id: f.dataset.g}).select().single(), 'Campo aggiunto');
+    if (!r) { if (btn) btn.disabled = false; return; }
+    if (id) await sb.from('matches').update({location: row.name}).eq('field_id', id).eq('status', 'sched');
+    closeModal(); await reload();
+    if (!id && r.id) location.hash = 'f-' + r.id;
+    return;
+  }
+  if (f.id === 'capf') {
+    const ids = [...f.querySelectorAll('input:checked')].map(x => x.value);
+    if (ids.length > 2) { toast('Al massimo due capitani'); return; }
+    const m = mt(f.dataset.m); closeModal(); m.caps = ids; render();
+    await db(sb.rpc('set_captains', {p_match: m.id, p_ids: ids}), ids.length ? `Capitani: ${ids.map(p => pl(p).n).join(' e ')}` : 'Nessun capitano');
+    return;
+  }
   if (f.id === 'joinf') {
     const t = v('jl').trim(), c = (t.match(/join-([a-z0-9]+)/i) || t.match(/^([a-z0-9]{6,32})$/i) || [])[1];
     if (!c) { toast('Link non valido: copia tutto il link che ti hanno mandato'); return; }
@@ -1103,14 +1347,14 @@ document.addEventListener('submit', async e => {
     document.activeElement?.blur(); render();
   } else if (f.id === 'nmf') {
     const fmt = +v('nf');
-    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), location: v('nl').trim(), fmt,
+    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal(), fmt,
       team_a: {c: '#ff5b14', f: MOD[fmt][0], p: []}, team_b: {c: '#2456e8', f: MOD[fmt][1], p: []}}).select().single());
     closeModal();
     if (r) { await reload(); location.hash = 'm-' + r.id; const nm2 = mt(r.id); if (nm2) setTimeout(() => waModal(nm2, 'Partita creata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.'), 300); }
   } else if (f.id === 'emf') {
     const m = mt(f.dataset.m);
     closeModal();
-    if (await db(sb.from('matches').update({starts_at: dtFrom(v('nd'), v('nt')).toISOString(), location: v('nl').trim()}).eq('id', m.id), 'Partita aggiornata')) await reload();
+    if (await db(sb.from('matches').update({starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal()}).eq('id', m.id), 'Partita aggiornata')) await reload();
   } else if (f.id === 'ngf') {
     const gid = await db(sb.rpc('create_group', {p_name: v('gn').trim(), p_descr: v('gd').trim(), p_color: COL[[0, 1, 6, 7, 4][G.length % 5]].c, p_my_name: myName()}));
     closeModal();
@@ -1118,6 +1362,9 @@ document.addEventListener('submit', async e => {
   } else if (f.id === 'egf') {
     closeModal();
     if (await db(sb.from('groups').update({name: v('gn').trim(), descr: v('gd').trim(), color: document.getElementById('gcs')?.dataset.v}).eq('id', f.dataset.g), 'Gruppo aggiornato')) await reload();
+  } else if (f.id === 'rgf') {
+    closeModal();
+    if (await db(sb.from('groups').update({rules: v('gru').trim()}).eq('id', f.dataset.g), 'Regole salvate')) await reload();
   } else if (f.id === 'epf') {
     const lv = +document.getElementById('plv').dataset.v, adm = document.getElementById('padm');
     const upd = {name: v('pn').trim(), level: lv, pos: document.getElementById('ppos').dataset.v};
@@ -1157,6 +1404,32 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { lg = null;
 
 /* ---------- drag & drop (pointer, funziona anche al tocco) ---------- */
 let drag = null;
+/* schede della partita: si passa dall'una all'altra anche scorrendo di lato */
+function goTab(m, t, dir) {
+  const ks = mTabs(m).map(x => x[0]), cur = ks.includes(mtab[m.id]) ? mtab[m.id] : defTab(m);
+  if (!ks.includes(t) || t === cur) return;
+  dir = dir || (ks.indexOf(t) > ks.indexOf(cur) ? 1 : -1);
+  mtab[m.id] = t; sel = null; dsel = null; render();
+  const a = document.getElementById('app');
+  if (a.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) a.animate([{transform: `translateX(${dir * 40}px)`, opacity: .3}, {transform: 'none', opacity: 1}], {duration: 220, easing: 'ease-out'});
+  const tb = document.querySelector('.tabs .on'); if (tb) tb.scrollIntoView({block: 'nearest', inline: 'center'});
+}
+let sw0 = null;
+document.addEventListener('touchstart', e => {
+  sw0 = null;
+  if (!route.startsWith('m-') || e.touches.length !== 1 || document.querySelector('#ov.open')) return;
+  if (e.target.closest('[data-drag], .pitch, input, textarea, select, .map, .tabs, .leaflet-container, [data-noswipe]')) return;
+  sw0 = {x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now()};
+}, {passive: true});
+document.addEventListener('touchend', e => {
+  if (!sw0) return;
+  const dx = e.changedTouches[0].clientX - sw0.x, dy = e.changedTouches[0].clientY - sw0.y, dt = Date.now() - sw0.t; sw0 = null;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
+  const m = mt(route.slice(2)); if (!m) return;
+  const ks = mTabs(m).map(x => x[0]), cur = ks.includes(mtab[m.id]) ? mtab[m.id] : defTab(m), i = ks.indexOf(cur) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < ks.length) goTab(m, ks[i], dx < 0 ? 1 : -1);
+}, {passive: true});
+
 document.addEventListener('pointerdown', e => {
   const c = e.target.closest('[data-drag]');
   if (!c || e.button > 0) return;
@@ -1291,29 +1564,51 @@ function lev(a, b) {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length][b.length];
 }
-// trova il giocatore in campo più vicino alle parole dette
-function findP(m, words) {
-  const w = norm(words); if (!w) return null;
-  let best = null, bs = 99;
-  [...m.A.p, ...m.B.p].forEach(p => {
-    const n = norm(pl(p).n), first = n.split(' ')[0];
-    let sc = w === n || w === first ? 0 : n.startsWith(w) || w.startsWith(first) ? 1 : Math.min(lev(w, n), lev(w.split(' ')[0], first)) + 1;
-    if (sc < bs) { bs = sc; best = p; }
-  });
-  return bs <= 2 ? best : null;
+// varianti di un nome: "MaxLocomotiva90" -> "maxlocomotiva90", "max locomotiva", "maxlocomotiva", "max", "locomotiva"
+function nameKeys(n) {
+  const split = String(n).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([a-zA-Z])(\d)/g, '$1 $2');
+  const a = norm(n), b = norm(split), c = b.replace(/\d+/g, '').replace(/\s+/g, ' ').trim();
+  const out = new Set([a, b, c, c.replace(/ /g, ''), ...c.split(' ').filter(x => x.length > 1)]);
+  return [...out].filter(Boolean);
 }
-function parseCmd(m, t) {
-  const s = ' ' + norm(t).replace(/\bgoal\b/g, 'gol').replace(/\bautorete\b|\bauto gol\b/g, 'autogol') + ' ';
-  if (/\b(annulla|cancella)\b/.test(s)) return {undo: true};
-  let mt_ = s.match(/\bautogol (?:di )?(.+?)\s*$/);
-  if (mt_) { const p = findP(m, mt_[1]); return p ? {p, o: true} : null; }
-  mt_ = s.match(/\b(?:gol|rete|segna|ha segnato) (?:di )?(.+?)(?: (?:assist|su assist|passaggio) (?:di )?(.+?))?\s*$/);
-  if (mt_) {
-    const p = findP(m, mt_[1]); if (!p) return null;
-    const a = mt_[2] ? findP(m, mt_[2]) : null;
-    return {p, a: a && a !== p && sideOf(m, a) === sideOf(m, p) ? a : null, an: mt_[2] && !a};
+// quanto le parole dette somigliano a un nome (0 = uguale); null se troppo diverso
+function nameScore(w, keys) {
+  const ws = [w, w.replace(/ /g, ''), w.replace(/\d+/g, '').trim(), w.split(' ')[0]].filter(Boolean);
+  let best = 99;
+  for (const x of ws) for (const k of keys) {
+    let d = x === k ? 0 : (k.startsWith(x) && x.length >= 3) || (x.startsWith(k) && k.length >= 3) ? 1 : lev(x, k) + 1;
+    if (d > 1 && d - 1 > Math.max(1, Math.floor(Math.max(x.length, k.length) * 0.34))) d = 99; // troppo diverso
+    if (d < best) best = d;
   }
-  return null;
+  return best;
+}
+// trova il giocatore in campo più vicino alle parole dette
+function findP(m, words, pool) {
+  const w = norm(words).replace(/^(?:di|da|del|dello|della|il|lo|la|l) /, ''); if (!w) return null;
+  let best = null, bs = 99, tie = false;
+  (pool || [...m.A.p, ...m.B.p]).forEach(p => {
+    const sc = nameScore(w, nameKeys(pl(p).n));
+    if (sc < bs) { bs = sc; best = p; tie = false; } else if (sc === bs && sc < 99) tie = true;
+  });
+  return bs < 99 && !(tie && bs > 0) ? best : null;
+}
+const KW = '(?:gol|goal|gool|gold|col|rete|segna|segnato|ha segnato|a segno|marca|marcatore)';
+const AS = '(?:assist\\w*|su assist|con assist|passaggio|su passaggio|servito da|assistenza|a sist)';
+function parseCmd(m, t) {
+  const s = ' ' + norm(t).replace(/\bauto ?rete\b|\bauto ?gol\b|\bauto ?goal\b|\bautogoal\b/g, 'autogol') + ' ';
+  if (/\b(annulla|cancella|togli)\b/.test(s)) return {undo: true};
+  let r = s.match(/\bautogol (?:di |del |della )?(.+?)\s*$/) || s.match(/^\s*(.+?) autogol\s*$/);
+  if (r) { const p = findP(m, r[1]); return p ? {p, o: true} : {miss: r[1].trim()}; }
+  let who = null, ast = null;
+  r = s.match(new RegExp('\\b' + KW + ' (.+?)(?: ' + AS + ' (.+?))?\\s*$'));
+  if (r) { who = r[1]; ast = r[2]; }
+  else if ((r = s.match(new RegExp('^\\s*(.+?) ' + KW + '(?: ' + AS + ' (.+?))?\\s*$')))) { who = r[1]; ast = r[2]; }
+  else if ((r = s.match(new RegExp('^\\s*(.+?) ' + AS + ' (.+?)\\s*$')))) { who = r[1]; ast = r[2]; }
+  else who = s; // solo il nome: vale come gol
+  who = who.replace(new RegExp('\\b' + KW + '\\b', 'g'), ' ').trim();
+  const p = findP(m, who); if (!p) return {miss: who.replace(/^(?:di|da|del|dello|della|il|lo|la|l) /, '')};
+  const a = ast ? findP(m, ast) : null;
+  return {p, a: a && a !== p && sideOf(m, a) === sideOf(m, p) ? a : null, an: !!ast && !a};
 }
 function listen(m) {
   if (!SR) return toast('Il comando vocale non funziona su questo browser: usa Chrome su Android');
@@ -1325,10 +1620,13 @@ function listen(m) {
   rec.onresult = e => {
     done = true;
     const alts = Array.from(e.results[0]).map(r => r.transcript);
-    let c = null, heard = alts[0];
-    for (const t of alts) { c = parseCmd(m, t); if (c) { heard = t; break; } }
+    let c = null, heard = alts[0], miss = null;
+    for (const t of alts) { const x = parseCmd(m, t); if (x && !x.miss) { c = x; heard = t; break; } if (x?.miss && !miss) miss = x.miss; }
     if (!c) {
-      modal(`<h3 style="font-size:26px">Non ho capito</h3><p class="small mut" style="margin-top:6px">Ho sentito: "<b>${esc(heard)}</b>". Prova con "gol" seguito dal nome.</p>
+      const inField = [...m.A.p, ...m.B.p];
+      modal(`<h3 style="font-size:26px">Non ho capito</h3><p class="small mut" style="margin-top:6px">Ho sentito: "<b>${esc(heard)}</b>".${miss ? ` Non trovo "<b>${esc(miss)}</b>" tra i giocatori in campo.` : ''}</p>
+        ${inField.length ? `<p class="small" style="margin-top:8px">In campo: ${inField.map(p => esc(pl(p).n)).join(', ')}</p>` : '<p class="small" style="margin-top:8px">Prima componi le squadre: il comando vocale cerca i nomi tra i giocatori in campo.</p>'}
+        <p class="small mut" style="margin-top:6px">Prova con "gol" e il nome, per esempio "gol ${esc(inField.length ? nameKeys(pl(inField[0]).n).at(-1) : 'Marco')}".</p>
         <div class="row" style="margin-top:16px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="vagain">Riprova</button></div>`);
       vpend = {m: m.id}; return;
     }
@@ -1478,6 +1776,7 @@ if (configured) {
   sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') { recovering = true; authErr = ''; history.replaceState(null, '', location.pathname + '#home'); }
     const prev = user?.id;
+    authKnown = true;
     user = session?.user || null;
     if (user && user.id !== prev) {
       loaded = false;

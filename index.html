@@ -3,29 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Spogliatoio</title>
+<title>Terzo Tempo</title>
 <meta name="description" content="Organizza il calcetto con gli amici: convocazioni, squadre, tabellino e voto del migliore in campo.">
 <meta name="theme-color" content="#14161b">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Spogliatoio">
+<meta name="apple-mobile-web-app-title" content="Terzo Tempo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><img class="spi" src="icons/icon-512.png" alt=""><img class="spt" src="icons/logo-text.png" alt=""></div>
+<script>try { if (sessionStorage.getItem('spl')) document.getElementById('splash').remove(); else sessionStorage.setItem('spl', '1'); } catch (e) {}</script>
 <header class="top">
   <div class="wrap">
     <div class="bar">
       <span id="bk"></span>
-      <a class="logo" href="#home" aria-label="Spogliatoio, home">
-        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#ff5b14"/><path d="M10 9h4.5l2.5 2.5L19.5 9H24l4 4.5-3 3-2-2V26H11V14.5l-2 2-3-3z" fill="#fff"/><text x="17" y="23.5" text-anchor="middle" font-family="Barlow Condensed" font-weight="800" font-size="10" fill="#ff5b14">S</text></svg>
-        Spogliatoio
+      <a class="logo" href="#home" aria-label="Terzo Tempo, home">
+        <img src="icons/icon-192.png" width="36" height="36" alt="">
+        Terzo Tempo
       </a>
       <span class="role" id="role"></span>
     </div>
@@ -38,6 +40,8 @@
     <a href="#home" data-n="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Partite</a>
     <a href="#giocatori" data-n="giocatori"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>Giocatori</a>
     <a href="#stats" data-n="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Statistiche</a>
+    <a href="#campi" data-n="campi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-7.5-7-12a7 7 0 0 1 14 0c0 4.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Campi</a>
+    <a href="#gruppo" data-n="gruppo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>Gruppo</a>
     <a href="#profilo" data-n="profilo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Profilo</a>
   </div>
 </nav>

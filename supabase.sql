@@ -454,3 +454,122 @@ begin
 end $$;
 revoke all on function public.push_reminders from public, anon, authenticated;
 select cron.schedule('spogliatoio-promemoria', '*/10 * * * *', 'select public.push_reminders()');
+
+-- ---------- aggiornamento: campi con posizione e servizi (dicembre 2026) ----------
+create table if not exists public.fields (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  name text not null check (length(name) between 1 and 60),
+  address text not null default '' check (length(address) <= 200),
+  lat double precision check (lat between -90 and 90),
+  lng double precision check (lng between -180 and 180),
+  services text[] not null default '{}',
+  phone text not null default '' check (length(phone) <= 30),
+  notes text not null default '' check (length(notes) <= 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists fields_group_idx on public.fields(group_id);
+alter table public.fields enable row level security;
+drop policy if exists fields_read on public.fields;
+create policy fields_read on public.fields for select to authenticated using (is_member(group_id));
+drop policy if exists fields_admin on public.fields;
+create policy fields_admin on public.fields for all to authenticated using (is_admin(group_id)) with check (is_admin(group_id));
+alter table public.matches add column if not exists field_id uuid references public.fields(id) on delete set null;
+-- i campi già scritti nelle partite diventano campi da completare con la posizione
+insert into public.fields(group_id, name)
+select distinct m.group_id, trim(m.location) from public.matches m
+where trim(m.location) <> '' and not exists (select 1 from public.fields f where f.group_id = m.group_id and lower(f.name) = lower(trim(m.location)));
+update public.matches m set field_id = f.id from public.fields f
+where m.field_id is null and f.group_id = m.group_id and lower(f.name) = lower(trim(m.location));
+
+-- ---------- aggiornamento: giocatore infortunato (dicembre 2026) ----------
+alter table public.players add column if not exists injured boolean not null default false;
+create or replace function public.set_injured(p_player uuid, p_val boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare pr players;
+begin
+  select * into pr from players where id = p_player;
+  if pr.id is null then raise exception 'Giocatore non trovato'; end if;
+  if not (pr.user_id = auth.uid() or is_admin(pr.group_id)) then raise exception 'Puoi cambiarlo solo per te'; end if;
+  update players set injured = coalesce(p_val, false) where id = p_player;
+end $$;
+revoke all on function public.set_injured from public, anon;
+grant execute on function public.set_injured to authenticated;
+
+-- ---------- aggiornamento: capitani e chi crea la partita possono comporre le squadre (dicembre 2026) ----------
+alter table public.matches add column if not exists created_by uuid default auth.uid() references auth.users(id) on delete set null;
+alter table public.matches add column if not exists captains uuid[] not null default '{}';
+create or replace function public.can_teams(mid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from matches m where m.id = mid and (is_admin(m.group_id) or m.created_by = auth.uid()
+    or exists (select 1 from players p where p.group_id = m.group_id and p.user_id = auth.uid() and p.active and p.id = any(m.captains))));
+$$;
+-- squadre, colori e modulo: admin, chi ha creato la partita, capitani
+create or replace function public.set_teams(p_match uuid, p_a jsonb, p_b jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if not can_teams(p_match) then raise exception 'Solo l''admin e i capitani possono comporre le squadre'; end if;
+  if m.status <> 'sched' then raise exception 'La partita è già conclusa'; end if;
+  if jsonb_typeof(p_a->'p') <> 'array' or jsonb_typeof(p_b->'p') <> 'array' or jsonb_typeof(p_a->'c') <> 'string' or jsonb_typeof(p_b->'c') <> 'string' then
+    raise exception 'Squadre non valide'; end if;
+  if exists (select 1 from jsonb_array_elements_text((p_a->'p') || (p_b->'p')) x
+             where not exists (select 1 from players p where p.id::text = x and p.group_id = m.group_id)) then
+    raise exception 'Giocatore non del gruppo'; end if;
+  update matches set team_a = jsonb_build_object('c', p_a->'c', 'f', coalesce(p_a->'f', team_a->'f'), 'p', p_a->'p'),
+                     team_b = jsonb_build_object('c', p_b->'c', 'f', coalesce(p_b->'f', team_b->'f'), 'p', p_b->'p')
+  where id = p_match;
+end $$;
+revoke all on function public.set_teams from public, anon;
+grant execute on function public.set_teams to authenticated;
+-- l'admin sceglie fino a 2 capitani per la partita
+create or replace function public.set_captains(p_match uuid, p_ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if not is_admin(m.group_id) then raise exception 'Solo l''admin sceglie i capitani'; end if;
+  if coalesce(array_length(p_ids, 1), 0) > 2 then raise exception 'Al massimo due capitani'; end if;
+  if exists (select 1 from unnest(coalesce(p_ids, '{}')) x where not exists (select 1 from players p where p.id = x and p.group_id = m.group_id)) then
+    raise exception 'Giocatore non del gruppo'; end if;
+  update matches set captains = coalesce(p_ids, '{}') where id = p_match;
+end $$;
+revoke all on function public.set_captains from public, anon;
+grant execute on function public.set_captains to authenticated;
+
+-- ---------- rientro in rosa (dicembre 2026) ----------
+-- chi viene tolto dalla rosa esce dalle convocazioni delle partite in programma
+create or replace function public.tg_player_callups() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.active then
+    insert into callups(match_id, player_id)
+    select m.id, new.id from matches m where m.group_id = new.group_id and m.status = 'sched'
+    on conflict do nothing;
+  elsif tg_op = 'UPDATE' and old.active then
+    delete from callups c using matches m
+    where c.player_id = new.id and m.id = c.match_id and m.status = 'sched';
+  end if;
+  return new;
+end $$;
+
+delete from callups c using matches m, players p
+where m.id = c.match_id and m.status = 'sched' and p.id = c.player_id and not p.active;
+
+-- "member" vale solo per chi è ancora in rosa; "back" è il nome di chi era stato tolto e può rientrare
+create or replace function public.group_preview(p_code text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'id', g.id, 'name', g.name, 'descr', g.descr, 'color', g.color,
+    'member', exists (select 1 from players where group_id = g.id and user_id = auth.uid() and active),
+    'back', (select name from players where group_id = g.id and user_id = auth.uid() and not active limit 1),
+    'free', coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name)
+                      from players p where p.group_id = g.id and p.user_id is null and p.active), '[]'::json))
+  from groups g where g.invite_code = p_code;
+$$;
+
+-- ---------- regole del gruppo (dicembre 2026) ----------
+alter table public.groups add column if not exists rules text not null default '' check (length(rules) <= 3000);
