@@ -199,8 +199,8 @@ function vNewPass() {
 }
 
 function vSetup() {
-  hd(`<div class="hero"><h1>Quasi pronto</h1><p>Manca il collegamento al database.</p></div>`);
-  return `<div class="card" style="margin-top:18px"><p>Apri <b>config.js</b> e inserisci il Project URL e la chiave anon del progetto Supabase.</p></div>`;
+  hd(`<div class="hero"><h1>Connessione lenta</h1><p>L'app non si è caricata del tutto.</p></div>`);
+  return `<div class="card" style="margin-top:18px"><p style="margin-bottom:12px">Controlla di avere rete e riprova.</p><button class="btn" style="width:100%" onclick="location.reload()">Riprova</button></div>`;
 }
 
 function vJoin() {
