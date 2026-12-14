@@ -7,7 +7,7 @@
 <meta name="description" content="Organizza il calcetto con gli amici: convocazioni, squadre, tabellino e voto del migliore in campo.">
 <meta name="theme-color" content="#14161b">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -19,12 +19,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><img class="spi" src="icons/icon-512.png" alt=""><img class="spt" src="icons/logo-text.png" alt=""></div>
+<script>try { if (sessionStorage.getItem('spl')) document.getElementById('splash').remove(); else sessionStorage.setItem('spl', '1'); } catch (e) {}</script>
 <header class="top">
   <div class="wrap">
     <div class="bar">
       <span id="bk"></span>
       <a class="logo" href="#home" aria-label="Terzo Tempo, home">
-        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#ff5b14"/><path d="M10 9h4.5l2.5 2.5L19.5 9H24l4 4.5-3 3-2-2V26H11V14.5l-2 2-3-3z" fill="#fff"/><text x="17" y="23.5" text-anchor="middle" font-family="Barlow Condensed" font-weight="800" font-size="10" fill="#ff5b14">T</text></svg>
+        <img src="icons/icon-192.png" width="36" height="36" alt="">
         Terzo Tempo
       </a>
       <span class="role" id="role"></span>
