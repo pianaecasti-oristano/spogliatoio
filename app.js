@@ -174,7 +174,8 @@ function vAuth() {
   const up = authMode === 'up';
   hd(`<div class="hero"><div class="kick">Calcetto tra amici</div><h1>${up ? 'Crea il tuo account' : 'Entra nello spogliatoio'}</h1>
     <p>Convocazioni, squadre, tabellino e voto del migliore in campo, condivisi con il tuo gruppo.</p></div>`);
-  return `${joinCode ? '<div class="banner"><b>Ti hanno invitato in un gruppo.</b><br><span class="small mut">Accedi o crea un account per entrare.</span></div>' : ''}
+  return `<img class="brand" src="icons/logo.png" alt="Terzo Tempo" width="520" height="561">
+    ${joinCode ? '<div class="banner"><b>Ti hanno invitato in un gruppo.</b><br><span class="small mut">Accedi o crea un account per entrare.</span></div>' : ''}
     <div class="card auth"><div class="seg" style="margin-bottom:14px">
       <button class="${!up ? 'on' : ''}" data-act="amode" data-v="in" style="flex:1">Accedi</button>
       <button class="${up ? 'on' : ''}" data-act="amode" data-v="up" style="flex:1">Registrati</button></div>
@@ -305,7 +306,8 @@ function vGroup() {
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
       <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Terzo Tempo: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
     <h2>Impostazioni</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>
-    ${donateCard()}`;
+    ${donateCard()}
+    <img class="brand sm" src="icons/logo.png" alt="Terzo Tempo" width="520" height="561">`;
 }
 
 /* ---------- Statistiche ---------- */

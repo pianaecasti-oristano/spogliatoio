@@ -279,3 +279,6 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .donate span:nth-child(2){flex:1}
 .donate .chev{font-size:22px;color:#a07400}
 .nav a{font-size:11px}
+.logo img{border-radius:9px;display:block}
+.brand{display:block;width:180px;height:auto;margin:22px auto 6px}
+.brand.sm{width:120px;margin:30px auto 0;opacity:.9}
