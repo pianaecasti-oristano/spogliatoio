@@ -1655,7 +1655,7 @@ function pitchImage(m) {
   const fit = (t, max) => { t = String(t); if (x.measureText(t).width <= max) return t; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
   x.fillStyle = '#14161b'; x.fillRect(0, 0, W, Hh);
   x.fillStyle = '#ff5b14'; x.fillRect(0, 0, W, 16);
-  x.textAlign = 'left'; x.font = BC(800, 40); x.fillText('SPOGLIATOIO · FORMAZIONI', 80, 100);
+  x.textAlign = 'left'; x.font = BC(800, 40); x.fillText('TERZO TEMPO · FORMAZIONI', 80, 100);
   x.fillStyle = '#fff'; x.font = BC(800, 72); x.fillText(fit(g?.n || 'Calcetto', W - 160), 80, 175);
   const when = fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'});
   x.fillStyle = '#a0a6b1'; x.font = BA(500, 32);
@@ -1710,7 +1710,7 @@ async function resultImage(m) {
   x.strokeStyle = '#ffffff10'; x.lineWidth = 6;
   x.beginPath(); x.arc(W / 2, 520, 250, 0, Math.PI * 2); x.stroke();
   x.fillStyle = '#ff5b14'; x.fillRect(0, 0, W, 16);
-  x.textAlign = 'left'; x.font = BC(800, 40); x.fillText('SPOGLIATOIO', 80, 110);
+  x.textAlign = 'left'; x.font = BC(800, 40); x.fillText('TERZO TEMPO', 80, 110);
   x.fillStyle = '#fff'; x.font = BC(800, 76); x.fillText(fit(g?.n || 'Calcetto', W - 160), 80, 190);
   x.fillStyle = '#a0a6b1'; x.font = BA(500, 34);
   const when = fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'});

@@ -1,14 +1,15 @@
 # Terzo Tempo: come metterlo online
 
-App web (PWA) per organizzare il calcetto: gruppi con link d'invito, convocazioni, squadre, formazione, diretta con cronometro, tabellino, voto MVP per 48 ore, storico, statistiche, notifiche push e messaggi WhatsApp pronti. Nessun passaggio di build: sono file statici.
+App web (PWA) per organizzare il calcetto: gruppi con link d'invito e regole, convocazioni, squadre con capitani, formazione, diretta con cronometro, tabellino, voto MVP per 48 ore, storico, statistiche, campi con mappa, notifiche push e messaggi WhatsApp pronti. Prima si chiamava Spogliatoio: l'indirizzo è rimasto https://pianaecasti-oristano.github.io/spogliatoio/. Nessun passaggio di build: sono file statici.
 
 ## File
 - `index.html`, `style.css`, `app.js`: l'app
-- `config.js`: indirizzo e chiave pubblica del progetto Supabase
+- `config.js`: indirizzo e chiave pubblica del progetto Supabase, e `DONATE_URL` per il banner "Offrimi una birra" (oggi https://ko-fi.com/terzotempo; vuoto = banner nascosto)
 - `supabase.sql`: tabelle, permessi e funzioni del database (in fondo la parte delle notifiche push)
 - `supabase/functions/push/index.ts`: funzione Supabase che spedisce le notifiche push
-- `manifest.webmanifest`, `sw.js`, `icons/`: installazione sul telefono
+- `manifest.webmanifest`, `sw.js`, `icons/`: installazione sul telefono, logo, icone e schermata di avvio (`icons/splash-bg.jpg`, `icons/logo-text.png`)
 - `vendor/supabase.js`: libreria Supabase (v2.120.0)
+- `vendor/leaflet/`: mappe della scheda Campi (Leaflet + OpenStreetMap)
 
 ## 1. Supabase (database e login)
 1. Crea un progetto su supabase.com (regione Europa).
@@ -33,18 +34,26 @@ Senza questi passi l'app funziona lo stesso: il pulsante "Attiva le notifiche" r
 ## 2. GitHub Pages (hosting)
 Carica la cartella in un repository GitHub, poi **Settings > Pages > Deploy from branch > main / root**. Dopo un minuto l'app è su `https://<utente>.github.io/<repo>/`.
 
+## 3. App Android (APK)
+L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della web app (Trusted Web Activity): mostra il sito, quindi si aggiorna insieme a lui e non va ricompilato per ogni modifica. Si installa a mano (consentendo le app da fonti sconosciute) finché non è su Google Play. La barra dell'indirizzo sparisce solo quando c'è `https://pianaecasti-oristano.github.io/.well-known/assetlinks.json`. Se l'app cambia indirizzo serve un APK nuovo, firmato con la stessa chiave.
+
 ## Come si usa
-- Chi crea un gruppo ne è admin; può nominare altri admin dalla rosa.
+- Sei schede in basso: Partite, Giocatori, Statistiche, Campi, Gruppo, Profilo.
+- Chi crea un gruppo ne è admin; può nominare altri admin dalla rosa. Nella scheda Gruppo scrive le regole.
 - L'admin manda il link d'invito su WhatsApp. Chi lo apre si registra e, se era già in rosa, tocca il suo nome.
-- L'admin può aggiungere in rosa anche chi non ha l'app: convocazioni e gol si segnano lo stesso.
+- L'admin può aggiungere in rosa anche chi non ha l'app: convocazioni e gol si segnano lo stesso. Chi è tolto dalla rosa può rientrare dal link d'invito ("Rientra come…").
+- Campi: l'admin li aggiunge con indirizzo (ricerca, link o coordinate di Google Maps, posizione attuale), servizi, telefono e note. Nella partita il nome del campo apre mappa e indicazioni (Google Maps, Waze, Mappe su iPhone).
+- La partita ha le schede Convocati, Squadre, Formazione, Diretta, Tabellino, MVP, che si cambiano anche scorrendo di lato. Squadre, modulo e colori li fanno l'admin, chi ha creato la partita e fino a due capitani scelti dall'admin.
+- Ogni giocatore (o l'admin) può segnarsi infortunato dalla sua scheda: compare una croce rossa accanto al nome.
 - Chi ha già l'app può incollare il link d'invito (o solo il codice) nel campo "Hai un link d'invito?" in Partite o nel Profilo.
 - In ogni partita "Avvisa su WhatsApp" prepara i messaggi già scritti (convocazione, chi c'è, cerchiamo giocatori, squadre, risultato).
 - Ognuno attiva le notifiche dal proprio telefono (avviso in cima a Partite o Profilo > Notifiche) e sceglie quali ricevere. Su iPhone servono l'app sulla schermata Home e iOS 16.4 o successivo.
 - Password dimenticata: l'admin crea una password provvisoria dalla scheda del giocatore e gliela manda su WhatsApp; al primo accesso l'app ne fa scegliere una nuova.
-- Guida per i giocatori: documento "Spogliatoio: guida per i giocatori".
+- Guida per i giocatori: documento "Terzo Tempo: guida per i giocatori" (anche in PDF).
 
 ## Limiti noti
 - Nessuna mail di recupero password: si usa la password provvisoria creata dall'admin del gruppo.
 - Il progetto Supabase gratuito va in pausa dopo 7 giorni senza nessun uso: basta riattivarlo dal pannello.
 - Il comando vocale della diretta funziona con Chrome su Android; su iPhone può non esserci.
+- Le mappe e la ricerca degli indirizzi usano servizi gratuiti di OpenStreetMap (Nominatim, Photon): senza rete la mappa non compare.
 - A ogni aggiornamento dei file cambia `VERSION` in `sw.js`: i telefoni scaricano la versione nuova e l'app si ricarica da sola alla riapertura.
