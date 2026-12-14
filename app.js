@@ -544,14 +544,14 @@ function setPin(lat, lng, keep) {
   document.getElementById('fpos').textContent = 'Posizione segnata. Trascina il segnaposto per correggerla.';
 }
 
+const mTabs = m => [['conv','Convocati'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','MVP']];
 function vMatch(id) {
   const m = mt(id); if (!m) return loaded ? vMatches() : '';
-  const g = grp(m.g), tabs = [['conv','Convocazioni'],['sq','Squadre'],['form','Formazione'], ...(m.st === 'done' ? [] : [['live', m.cs ? '● Diretta' : 'Diretta']]), ['tab','Tabellino'],['mvp','Voto MVP']];
+  const g = grp(m.g), tabs = mTabs(m);
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
-  hd(`<div class="hero" style="padding-bottom:14px"><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1>
+  hd(`<div class="hero mhero"><div class="mtop"><div><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1></div><button class="wabtn sm" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg><span>Avvisa</span></button></div>
     <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
-    ${hasPos(fd(m.fid)) && m.st !== 'done' ? `<a class="wabtn mapb" target="_blank" rel="noopener" href="${gmaps(fd(m.fid))}">${PINI} Indicazioni</a> ` : ''}<button class="wabtn" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg> Avvisa su WhatsApp</button>
-    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
+    <div class="tabs ul" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === t}" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
   return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
 
@@ -570,7 +570,7 @@ function tConv(m) {
   return `<h2>Chi c'è</h2><div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.n} assenti · ${c.w} in attesa</span></div>
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
-    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca.' : `Mancano ${need - c.y} giocatori.`}</p></div>
+    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
     ${adm ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
@@ -973,7 +973,7 @@ document.addEventListener('click', async e => {
   }
   const a = b.dataset.act;
   if (a === 'amode') { authMode = b.dataset.v; authErr = ''; authInfo = ''; render(); }
-  else if (a === 'tab') { mtab[m.id] = b.dataset.t; sel = null; dsel = null; render(); }
+  else if (a === 'tab') { goTab(m, b.dataset.t); }
   else if (a === 'cu') {
     const p = b.dataset.p, v = b.dataset.v;
     if (!p || m.cu[p] === v) return;
@@ -1404,6 +1404,32 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { lg = null;
 
 /* ---------- drag & drop (pointer, funziona anche al tocco) ---------- */
 let drag = null;
+/* schede della partita: si passa dall'una all'altra anche scorrendo di lato */
+function goTab(m, t, dir) {
+  const ks = mTabs(m).map(x => x[0]), cur = ks.includes(mtab[m.id]) ? mtab[m.id] : defTab(m);
+  if (!ks.includes(t) || t === cur) return;
+  dir = dir || (ks.indexOf(t) > ks.indexOf(cur) ? 1 : -1);
+  mtab[m.id] = t; sel = null; dsel = null; render();
+  const a = document.getElementById('app');
+  if (a.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) a.animate([{transform: `translateX(${dir * 40}px)`, opacity: .3}, {transform: 'none', opacity: 1}], {duration: 220, easing: 'ease-out'});
+  const tb = document.querySelector('.tabs .on'); if (tb) tb.scrollIntoView({block: 'nearest', inline: 'center'});
+}
+let sw0 = null;
+document.addEventListener('touchstart', e => {
+  sw0 = null;
+  if (!route.startsWith('m-') || e.touches.length !== 1 || document.querySelector('#ov.open')) return;
+  if (e.target.closest('[data-drag], .pitch, input, textarea, select, .map, .tabs, .leaflet-container, [data-noswipe]')) return;
+  sw0 = {x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now()};
+}, {passive: true});
+document.addEventListener('touchend', e => {
+  if (!sw0) return;
+  const dx = e.changedTouches[0].clientX - sw0.x, dy = e.changedTouches[0].clientY - sw0.y, dt = Date.now() - sw0.t; sw0 = null;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
+  const m = mt(route.slice(2)); if (!m) return;
+  const ks = mTabs(m).map(x => x[0]), cur = ks.includes(mtab[m.id]) ? mtab[m.id] : defTab(m), i = ks.indexOf(cur) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < ks.length) goTab(m, ks[i], dx < 0 ? 1 : -1);
+}, {passive: true});
+
 document.addEventListener('pointerdown', e => {
   const c = e.target.closest('[data-drag]');
   if (!c || e.button > 0) return;
