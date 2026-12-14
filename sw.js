@@ -1,5 +1,5 @@
 // Cache dell'app per aprirla veloce e anche con poca rete. Cambia VERSION a ogni aggiornamento.
-const VERSION = 'spogliatoio-v24';
+const VERSION = 'spogliatoio-v25';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'}))))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -29,8 +29,8 @@ self.addEventListener('fetch', e => {
 
 // notifiche push (convocazioni, diretta, MVP...)
 self.addEventListener('push', e => {
-  let d = {}; try { d = e.data.json(); } catch { d = {title: 'Spogliatoio', body: e.data ? e.data.text() : ''}; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Spogliatoio', {
+  let d = {}; try { d = e.data.json(); } catch { d = {title: 'Terzo Tempo', body: e.data ? e.data.text() : ''}; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Terzo Tempo', {
     body: d.body || '', tag: d.tag, renotify: !!d.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: {url: d.url || './'}
   }));
 });
