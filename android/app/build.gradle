@@ -1,7 +1,7 @@
 // App Android "contenitore" (Trusted Web Activity) della web app.
 // Nome, indirizzo e colori si cambiano qui sotto.
 def twa = [
-    appName    : 'Spogliatoio',
+    appName    : 'Terzo Tempo',
     host       : 'pianaecasti-oristano.github.io',
     startUrl   : 'https://pianaecasti-oristano.github.io/spogliatoio/',
     pathPrefix : '/spogliatoio',
@@ -14,11 +14,11 @@ plugins {
 }
 
 android {
-    namespace 'it.spogliatoio.app'
+    namespace 'it.terzotempo.app'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'it.spogliatoio.app'
+        applicationId 'it.terzotempo.app'
         minSdk 21
         targetSdk 35
         versionCode 1
