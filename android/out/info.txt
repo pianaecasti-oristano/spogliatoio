@@ -1,1 +1,1 @@
-build-tools: /usr/local/lib/android/sdk/build-tools/37.0.0  esito: failure
+build-tools: /usr/local/lib/android/sdk/build-tools/37.0.0  esito: success
