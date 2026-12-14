@@ -1,3 +1,7 @@
+plugins {
+    id 'com.android.application'
+}
+
 // App Android "contenitore" (Trusted Web Activity) della web app.
 // Nome, indirizzo e colori si cambiano qui sotto.
 def twa = [
@@ -8,10 +12,6 @@ def twa = [
     themeColor : '#14161b',
     splashColor: '#000000',
 ]
-
-plugins {
-    id 'com.android.application'
-}
 
 android {
     namespace 'it.terzotempo.app'
