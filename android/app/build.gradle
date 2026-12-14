@@ -6,7 +6,7 @@ def twa = [
     startUrl   : 'https://pianaecasti-oristano.github.io/spogliatoio/',
     pathPrefix : '/spogliatoio',
     themeColor : '#14161b',
-    splashColor: '#14161b',
+    splashColor: '#000000',
 ]
 
 plugins {
