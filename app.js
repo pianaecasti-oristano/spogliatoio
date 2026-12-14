@@ -121,7 +121,7 @@ async function reload() {
   F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
   P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
-  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code,
+  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code, ru:g.rules || '',
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
@@ -282,11 +282,30 @@ function vPlayers() {
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
     ${adm ? `<form class="row" id="addp" data-g="${g.id}" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
-    <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>
+    <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>`;
+}
+
+/* ---------- Gruppo: regole, invito, offrimi una birra ---------- */
+const RULES_EX = `1. Conferma o disdici entro il giorno prima della partita.
+2. Chi disdice all'ultimo cerca un sostituto.
+3. Il campo si divide tra i presenti e si paga prima di giocare.
+4. Al campo 10 minuti prima, scarpe già allacciate.
+5. Niente entrate pericolose: si gioca per divertirsi.
+6. Il terzo tempo non si salta.`;
+const DONATE = (CFG.DONATE_URL || '').trim();
+const donateCard = () => DONATE ? `<a class="donate" href="${esc(DONATE)}" target="_blank" rel="noopener"><span class="dic" aria-hidden="true">🍺</span><span><b>Ti piace Terzo Tempo?</b><br><span class="small">Offrimi una birra o un caffè: aiuta a tenere viva l'app.</span></span><span class="chev" aria-hidden="true">›</span></a>` : '';
+function vGroup() {
+  const g = curG();
+  gHead(g, 'Gruppo', g?.d ? esc(g.d) : '');
+  if (!g) return '<p class="card empty" style="margin-top:18px">Non sei ancora in un gruppo.</p>';
+  const adm = isAdm(g.id);
+  return `<h2>Regole del gruppo</h2><div class="card rules">${g.ru ? `<div class="rtext">${esc(g.ru)}</div>` : `<p class="empty" style="padding:6px 0">${adm ? 'Non hai ancora scritto le regole. Mettile qui: tutti i giocatori le trovano in questa scheda.' : "L'admin non ha ancora scritto le regole."}</p>`}
+    ${adm ? `<button class="btn sm ${g.ru ? 'ghost' : ''}" style="margin-top:12px" data-act="rules" data-g="${g.id}">${g.ru ? 'Modifica le regole' : 'Scrivi le regole'}</button>` : ''}</div>
     <h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo. Chi è "senza account" può prendersi il suo nome.</p>
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
-      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Spogliatoio: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
-    <h2>Gruppo</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>`;
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Terzo Tempo: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
+    <h2>Impostazioni</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>
+    ${donateCard()}`;
 }
 
 /* ---------- Statistiche ---------- */
@@ -783,7 +802,7 @@ function nAsk() {
     t = 'Ricevi convocazioni, promemoria, chi disdice e i gol in diretta anche quando non sei al campo.';
     a = `<button class="btn sm" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva'}</button>`;
   } else if (ios && !standalone()) {
-    t = 'Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b> (il quadrato con la freccia), poi <b>Aggiungi a schermata Home</b>. Apri l\'app da lì e attivale.';
+    t = 'Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b> (il quadrato con la freccia), poi <b>Aggiungi a schermata Home</b>. Apri l\'app da lì e attivale.';
     a = '';
   } else return '';
   return `<div class="card nask"><b>Attiva le notifiche</b><p class="small" style="margin:4px 0 10px">${t}</p><div class="row">${a}<button class="btn sm ghost" data-act="nlater">Più tardi</button></div></div>`;
@@ -792,9 +811,9 @@ function nAsk() {
 function vNotif() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   let h;
-  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Spogliatoio è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
+  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
     : '<p class="small">Questo browser non supporta le notifiche. Prova con Chrome.</p>';
-  else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Spogliatoio. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
+  else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Terzo Tempo. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
   else if (pushOn === null) h = '<p class="small mut">Controllo…</p>';
   else if (!pushOn) h = `<p class="small mut" style="margin-bottom:10px">Convocazioni, promemoria, chi disdice e la diretta dei gol anche quando non sei al campo.</p><button class="btn" style="width:100%" data-act="pushon" ${pushBusy ? 'disabled' : ''}>${pushBusy ? 'Un attimo…' : 'Attiva le notifiche'}</button>`;
   else h = `<div class="ntogs">${NOTI.map(([k, n, d]) => `<button type="button" class="ntog ${npref[k] === false ? '' : 'on'}" data-act="npref" data-k="${k}" aria-pressed="${npref[k] !== false}"><span><b>${n}</b><br><span class="small mut">${d}</span></span><span class="swt"></span></button>`).join('')}</div>
@@ -820,7 +839,7 @@ function vProfile() {
     <div class="stack">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
       <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
     ${joinForm()}
-    ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Spogliatoio alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
+    ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Terzo Tempo alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
       : ios ? '<p class="small">Su iPhone: in Safari tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi a schermata Home</b>.</p>'
       : '<p class="small">Dal menu del browser (i tre puntini) scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.</p>'}</div>`}
     ${mine.length ? `<h2>Il tuo ruolo preferito</h2><div class="card"><div class="lvsel pos" role="group" aria-label="Ruolo preferito">${POS.map(([k, n]) => `<button type="button" class="${k === myPos ? 'on' : ''}" data-act="mypos" data-v="${k}">${n}</button>`).join('')}</div>
@@ -830,7 +849,8 @@ function vProfile() {
     <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
       <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
-    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>`;
+    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>
+    ${donateCard()}`;
 }
 
 /* ---------- render ---------- */
@@ -849,6 +869,7 @@ function render() {
   else if (r === 'giocatori') { h = vPlayers(); gid = curG()?.id; }
   else if (r === 'stats') { h = vStats(); gid = curG()?.id; }
   else if (r === 'campi') { h = vFields(); gid = curG()?.id; }
+  else if (r === 'gruppo') { h = vGroup(); gid = curG()?.id; }
   else if (r.startsWith('f-')) { h = vField(r.slice(2)); gid = fd(r.slice(2))?.g; }
   else if (r === 'profilo') h = vProfile();
   else { h = vMatches(); gid = curG()?.id; }
@@ -1080,8 +1101,8 @@ document.addEventListener('click', async e => {
     if (gid) { localStorage.removeItem('joinCode'); joinCode = null; await reload(); location.hash = 'g-' + gid; toast('Sei nel gruppo!'); }
   }
   else if (a === 'share') {
-    const g = grp(b.dataset.g), url = inviteUrl(g), text = `Entra nel gruppo "${g.n}" su Spogliatoio`;
-    if (navigator.share) { try { await navigator.share({title: 'Spogliatoio', text, url}); } catch {} }
+    const g = grp(b.dataset.g), url = inviteUrl(g), text = `Entra nel gruppo "${g.n}" su Terzo Tempo`;
+    if (navigator.share) { try { await navigator.share({title: 'Terzo Tempo', text, url}); } catch {} }
     else { try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { toast('Copia il link qui sopra'); } }
   }
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
@@ -1180,7 +1201,7 @@ document.addEventListener('click', async e => {
     const p = pl(b.dataset.p); b.disabled = true;
     const {data, error} = await sb.rpc('admin_temp_password', {p_player: p.id});
     if (error || !data) { closeModal(); toast(error ? errMsg(error) : 'Non è stato possibile'); return; }
-    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Spogliatoio: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
+    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Terzo Tempo: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
     modal(`<h3 style="font-size:26px">Password di ${esc(p.n)}</h3><p class="small mut" style="margin-top:6px">Mandala solo a questo giocatore. Al primo accesso dovrà sceglierne una nuova.</p>
       <div class="tpw" id="tpwv">${esc(data)}</div>
       <div class="row"><a class="btn sp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Manda su WhatsApp</a><button class="btn ghost" data-act="tpwc" data-v="${esc(data)}">Copia</button></div>
@@ -1219,6 +1240,13 @@ document.addEventListener('click', async e => {
       <div><label>Colore</label><div class="sw" id="gcs" data-v="${g.c}">${COL.filter(c => !light(c.c)).map(c => `<button type="button" aria-label="${c.n}" class="${c.c === g.c ? 'on' : ''}" style="background:${c.c}" data-act="gcol" data-c="${c.c}"></button>`).join('')}</div></div>
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
   }
+  else if (a === 'rules') {
+    const g = grp(b.dataset.g);
+    modal(`<h3 style="font-size:26px">Regole del gruppo</h3><form id="rgf" data-g="${g.id}"><div><label for="gru">Una regola per riga</label><textarea id="gru" rows="10" maxlength="3000">${esc(g.ru)}</textarea></div>
+      ${g.ru ? '' : '<button type="button" class="btn ghost sm" data-act="rulex">Parti da un esempio</button>'}
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
+  else if (a === 'rulex') { document.getElementById('gru').value = RULES_EX; b.remove(); }
   else if (a === 'gcol') { const w = document.getElementById('gcs'); w.dataset.v = b.dataset.c; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
 });
 
@@ -1323,6 +1351,9 @@ document.addEventListener('submit', async e => {
   } else if (f.id === 'egf') {
     closeModal();
     if (await db(sb.from('groups').update({name: v('gn').trim(), descr: v('gd').trim(), color: document.getElementById('gcs')?.dataset.v}).eq('id', f.dataset.g), 'Gruppo aggiornato')) await reload();
+  } else if (f.id === 'rgf') {
+    closeModal();
+    if (await db(sb.from('groups').update({rules: v('gru').trim()}).eq('id', f.dataset.g), 'Regole salvate')) await reload();
   } else if (f.id === 'epf') {
     const lv = +document.getElementById('plv').dataset.v, adm = document.getElementById('padm');
     const upd = {name: v('pn').trim(), level: lv, pos: document.getElementById('ppos').dataset.v};

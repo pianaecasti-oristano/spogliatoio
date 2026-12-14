@@ -272,3 +272,10 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .caps{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .capb{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--gold);color:#14161b;font:800 12px 'Barlow Condensed',sans-serif;vertical-align:1px;margin-left:4px}
 .capl{display:grid;gap:4px;max-height:50vh;overflow:auto}
+/* Gruppo: regole e offrimi una birra */
+.rules .rtext{white-space:pre-wrap;line-height:1.55}
+.donate{display:flex;align-items:center;gap:12px;margin-top:22px;padding:14px 16px;border-radius:14px;background:#fff4d6;border:1px solid #f3d98a;color:#4a3500;text-decoration:none}
+.donate .dic{font-size:30px;line-height:1}
+.donate span:nth-child(2){flex:1}
+.donate .chev{font-size:22px;color:#a07400}
+.nav a{font-size:11px}

@@ -570,3 +570,6 @@ language sql stable security definer set search_path = public as $$
                       from players p where p.group_id = g.id and p.user_id is null and p.active), '[]'::json))
   from groups g where g.invite_code = p_code;
 $$;
+
+-- ---------- regole del gruppo (dicembre 2026) ----------
+alter table public.groups add column if not exists rules text not null default '' check (length(rules) <= 3000);
