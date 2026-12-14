@@ -1,0 +1,55 @@
+// App Android "contenitore" (Trusted Web Activity) della web app.
+// Nome, indirizzo e colori si cambiano qui sotto.
+def twa = [
+    appName    : 'Spogliatoio',
+    host       : 'pianaecasti-oristano.github.io',
+    startUrl   : 'https://pianaecasti-oristano.github.io/spogliatoio/',
+    pathPrefix : '/spogliatoio',
+    themeColor : '#14161b',
+    splashColor: '#14161b',
+]
+
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'it.spogliatoio.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'it.spogliatoio.app'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+
+        resValue 'string', 'app_name', twa.appName
+        resValue 'string', 'launch_url', twa.startUrl
+        resValue 'string', 'host', twa.host
+        resValue 'string', 'path_prefix', twa.pathPrefix
+        resValue 'color', 'theme_color', twa.themeColor
+        resValue 'color', 'splash_color', twa.splashColor
+        resValue 'string', 'asset_statements',
+            '[{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], ' +
+            '\\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://' + twa.host + '\\"}}]'
+        manifestPlaceholders = [host: twa.host, pathPrefix: twa.pathPrefix]
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
