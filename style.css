@@ -282,3 +282,10 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .logo img{border-radius:9px;display:block}
 .brand{display:block;width:180px;height:auto;margin:22px auto 6px}
 .brand.sm{width:120px;margin:30px auto 0;opacity:.9}
+/* schermata di avvio */
+#splash{position:fixed;inset:0;z-index:100;background:#14161b url(icons/splash-bg.jpg) center 52%/cover no-repeat;transition:opacity .5s}
+#splash.out{opacity:0;pointer-events:none}
+#splash .spi{position:absolute;left:50%;top:52%;width:132px;height:132px;transform:translate(-50%,-50%);border-radius:30px;box-shadow:0 10px 40px rgba(0,0,0,.55);animation:spin .7s ease-out}
+#splash .spt{position:absolute;left:50%;top:calc(52% + 92px);width:230px;transform:translateX(-50%);filter:drop-shadow(0 4px 14px rgba(0,0,0,.6))}
+@keyframes spin{from{transform:translate(-50%,-50%) scale(.7);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){#splash .spi{animation:none}}

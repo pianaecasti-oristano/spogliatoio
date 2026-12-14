@@ -19,7 +19,15 @@ const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174
 let sb = null, user = null, loaded = false, dirty = false;
 let P = [], G = [], M = [], F = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
-let recovering = false, authInfo = '';
+let recovering = false, authInfo = '', authKnown = false;
+// schermata di avvio: resta almeno 1,2 s e sparisce quando l'app è pronta (al massimo dopo 6 s)
+const T0 = Date.now();
+function hideSplash() {
+  const s = document.getElementById('splash'); if (!s || s.dataset.out) return;
+  s.dataset.out = 1;
+  setTimeout(() => { s.classList.add('out'); setTimeout(() => s.remove(), 500); }, Math.max(0, 1200 - (Date.now() - T0)));
+}
+setTimeout(hideSplash, 6000);
 // notifiche push
 const NOTI = [['conv','Nuova partita','quando l\'admin crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
   ['full','Partita al completo','quando si arriva al numero giusto di giocatori'],['drop','Qualcuno non c\'è più','quando un confermato disdice'],
@@ -876,6 +884,7 @@ function render() {
   else if (r === 'profilo') h = vProfile();
   else { h = vMatches(); gid = curG()?.id; }
   document.getElementById('app').innerHTML = h;
+  if (!sb || (authKnown && (!user || loaded))) hideSplash();
   mountMaps();
   nav.hidden = !user;
   syncWake();
@@ -1741,6 +1750,7 @@ if (configured) {
   sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') { recovering = true; authErr = ''; history.replaceState(null, '', location.pathname + '#home'); }
     const prev = user?.id;
+    authKnown = true;
     user = session?.user || null;
     if (user && user.id !== prev) {
       loaded = false;
