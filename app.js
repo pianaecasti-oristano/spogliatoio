@@ -83,7 +83,11 @@ const tally = m => { const t = {}; Object.values(m.votes).forEach(p => t[p] = (t
 const leader = m => { const t = tally(m); let best = null; for (const k in t) if (!best || t[k] > t[best]) best = k; return best; };
 const closed = m => m.st === 'done' && m.vd && Date.now() > m.vd;
 const mvp = m => closed(m) ? leader(m) : null;
-const counts = m => { const v = Object.values(m.cu); return {y:v.filter(x => x === 'present').length, n:v.filter(x => x === 'absent').length, w:v.filter(x => x === 'pending').length, t:v.length || 1}; };
+const counts = m => { const v = Object.values(m.cu); return {y:v.filter(x => x === 'present').length, n:v.filter(x => x === 'absent').length, w:v.filter(x => x === 'pending').length, r:v.filter(x => x === 'reserve').length, t:v.length || 1}; };
+// riserve in ordine di risposta: la prima entra quando un presente rinuncia
+const resQ = m => Object.keys(m.cu).filter(p => m.cu[p] === 'reserve').sort((a, b) => (m.ra[a] || Infinity) - (m.ra[b] || Infinity) || a.localeCompare(b));
+const resN = (m, p) => resQ(m).indexOf(p) + 1;
+const full = m => counts(m).y >= m.fmt * 2;
 const meIn = gid => P.find(p => p.g === gid && p.uid === user?.id && p.act)?.id || null;
 const isAdm = gid => !!P.find(p => p.g === gid && p.uid === user?.id && p.act && p.adm);
 const myName = () => user?.user_metadata?.name || (user?.email || '').split('@')[0] || 'Io';
@@ -156,10 +160,10 @@ async function reload() {
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
-    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, goals:[], cards:[], votes:{}}));
+    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
   const off = new Set(P.filter(p => !p.act).map(p => p.id));
-  cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) m.cu[c.player_id] = c.status; });
+  cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) { m.cu[c.player_id] = c.status; m.ra[c.player_id] = c.responded_at ? Date.parse(c.responded_at) : 0; } });
   er.sort((a, b) => a.minute - b.minute).forEach(e => {
     const m = byId[e.match_id]; if (!m) return;
     if (e.kind === 'g') m.goals.push({id:e.id, p:e.player_id, a:e.assist_id, m:e.minute, o:!!e.own});
@@ -185,7 +189,7 @@ function matchCard(m) {
   let right;
   if (m.st === 'done') right = `<span class="score">${tdot(m.A.c)}${s.a}–${s.b}${tdot(m.B.c)}</span>`;
   else if (m.cs) right = `<span class="pill on sp">● In diretta</span>`;
-  else right = `<span class="pill sp ${m.cu[me] === 'pending' ? 'on' : ''}">${m.cu[me] === 'pending' ? 'Rispondi' : c.y + '/' + Object.keys(m.cu).length + ' presenti'}</span>`;
+  else right = `<span class="pill sp ${m.cu[me] === 'pending' ? 'on' : m.cu[me] === 'reserve' ? 'rs' : ''}">${m.cu[me] === 'pending' ? 'Rispondi' : m.cu[me] === 'reserve' ? 'Riserva ' + resN(m, me) : c.y + '/' + m.fmt * 2 + ' presenti'}</span>`;
   return `<a class="card mc" href="#m-${m.id}">
     <span class="cal"><b>${d.getDate()}</b><span>${fmtD(m.dt, {month:'short'})}</span></span>
     <span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'long'})))} · ${hm(m.dt)}</span><br><span class="s">${G.length > 1 ? esc(g?.n) + ' · ' : ''}${esc(m.loc)}</span></span>
@@ -276,12 +280,9 @@ function vMatches() {
       <svg width="200" height="200" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#fff" stroke-width="5"/><path d="M50 30l14 10-5 17H41l-5-17z" fill="#fff"/><path d="M50 30V8M64 40l20-8M59 57l12 18M41 57L29 75M36 40l-20-8" stroke="#fff" stroke-width="4"/></svg>
       <div class="small" style="font-weight:600">${nx.cs ? '● In diretta' : esc(nx.loc)}</div>
       <div class="big">${esc(day(nx.dt))} · ${hm(nx.dt)}</div>
-      <div class="small">${c.y} presenti, ${c.w} in attesa</div>
-      <div class="row" style="margin-top:14px">
-        ${me ? `<button class="btn ${r === 'present' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="present">${r === 'present' ? 'Ci sono ✓' : 'Ci sono'}</button>
-        <button class="btn ghost ${r === 'absent' ? 'sel' : ''}" data-act="cu" data-m="${nx.id}" data-p="${me}" data-v="absent">Non posso</button>` : ''}
-        <a class="btn ghost sp" href="#m-${nx.id}">Apri</a>
-      </div></section>`;
+      <div class="small">${c.y} presenti${c.r ? `, ${c.r} ${c.r === 1 ? 'riserva' : 'riserve'}` : ''}, ${c.w} in attesa</div>
+      ${me && nx.st === 'sched' ? `<div class="nxcu">${cuSeg(nx, me, true, true)}${full(nx) && r !== 'present' && r !== 'reserve' ? '<p class="small" style="margin-top:6px">Partita al completo: rispondendo Presente entri in riserva.</p>' : ''}</div>` : ''}
+      <div class="row" style="margin-top:12px"><a class="btn ghost sp" href="#m-${nx.id}">Apri</a></div></section>`;
   }
   const rest = up.filter(m => m !== nx);
   h += `<div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
@@ -423,10 +424,11 @@ function waMsgs(m) {
   const list = a => a.map((n, i) => `${numEmo(i + 1)} ${n}`).join('\n');
   const out = [];
   if (m.st !== 'done') {
-    const y = who('present'), w = who('pending'), miss = need - y.length;
+    const y = who('present'), w = who('pending'), miss = need - y.length, rs = resQ(m).map(p => pl(p).n);
+    const rl = rs.length ? `\n🟡 Riserve:\n${list(rs)}` : '';
     out.push(['Convocazione', `⚽ *${when}*\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nConvocazioni aperte, rispondi qui 👉 ${url}`]);
-    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi, ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + list(y) : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}\n${miss > 0 ? (miss === 1 ? 'Manca 1 giocatore.' : `Mancano ${miss} giocatori.`) : 'Siamo al completo! 💪'}\n👉 ${url}`]);
-    if (y.length) out.push(['Convocazioni chiuse', `🔒 *Convocazioni chiuse*\n📅 ${when} · ${m.loc}\n✅ Giocano (${y.length}/${need}):\n${list(y)}\n${miss > 0 ? `⚠️ ${miss === 1 ? 'Manca ancora 1 giocatore.' : `Mancano ancora ${miss} giocatori.`}` : 'Ci vediamo in campo! ⚽'}\n👉 ${url}`]);
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi, ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + list(y) : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}${rl}\n${miss > 0 ? (miss === 1 ? 'Manca 1 giocatore.' : `Mancano ${miss} giocatori.`) : 'Siamo al completo! 💪'}\n👉 ${url}`]);
+    if (y.length) out.push(['Convocazioni chiuse', `🔒 *Convocazioni chiuse*\n📅 ${when} · ${m.loc}\n✅ Giocano (${y.length}/${need}):\n${list(y)}${rl}\n${miss > 0 ? `⚠️ ${miss === 1 ? 'Manca ancora 1 giocatore.' : `Mancano ancora ${miss} giocatori.`}` : 'Ci vediamo in campo! ⚽'}\n👉 ${url}`]);
     if (miss > 0) out.push(['Cerchiamo giocatori', `🆘 ${miss === 1 ? 'Manca *1 giocatore*' : `Mancano *${miss} giocatori*`}\n📅 ${when} · ${m.loc}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nChi viene? 👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `\n${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*\n${list(m[t].p.map(p => pl(p).n)) || '—'}`).join('\n')}\n\n👉 ${url}`]);
@@ -585,19 +587,19 @@ function tConv(m) {
   const c = counts(m), lock = m.st === 'done', adm = isAdm(m.g), me = meIn(m.g);
   const row = p => {
     const v = m.cu[p], ed = !lock && (adm || p === me);
-    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${injB(p)}${p === me ? ' <span class="pill">tu</span>' : ''}</span>
-      <div class="seg" role="group" aria-label="Risposta di ${nm(p)}">
-        <button class="${v === 'present' ? 'y' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="present">Presente</button>
-        <button class="${v === 'absent' ? 'n' : ''}" ${ed ? '' : 'disabled'} data-act="cu" data-m="${m.id}" data-p="${p}" data-v="absent">Assente</button></div></div>`;
+    return `<div class="cu">${av(p)}<span class="nm">${nm(p)}${injB(p)}${p === me ? ' <span class="pill">tu</span>' : ''}${v === 'reserve' ? ` <span class="pill rs">riserva ${resN(m, p)}</span>` : ''}</span>
+      ${cuSeg(m, p, ed)}</div>`;
   };
   const pr = Object.fromEntries(Object.keys(m.cu).map(p => [p, stats(p, m.g).pr]));
-  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || ['present','pending','absent'].indexOf(m.cu[a]) - ['present','pending','absent'].indexOf(m.cu[b]) || pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n));
+  const so = ['present','reserve','pending','absent'];
+  const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || so.indexOf(m.cu[a]) - so.indexOf(m.cu[b]) || (m.cu[a] === 'reserve' ? resN(m, a) - resN(m, b) : 0) || pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n));
   const need = m.fmt * 2;
   return `<h2>Chi c'è</h2><div class="card">
-    <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.n} assenti · ${c.w} in attesa</span></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.r ? `${c.r} ${c.r === 1 ? 'riserva' : 'riserve'} · ` : ''}${c.n} assenti · ${c.w} in attesa</span></div>
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
-    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div>
+    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca. Chi risponde adesso entra in riserva e prende il posto di chi rinuncia.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
+    ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
     ${adm ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
@@ -983,6 +985,38 @@ function balance(m) {
   });
   render(); saveTeams(m); toast(`Squadre bilanciate: forza ${sa} contro ${sb_}${gk.length === 2 ? ', un portiere per parte' : ''}`);
 }
+// pulsanti di risposta: Presente (verde), Riserva (giallo, solo a partita piena), Assente (rosso)
+function cuSeg(m, p, ed, long) {
+  const v = m.cu[p];
+  const b = (k, ab, l) => `<button class="${k} ${v === l ? 'on' : ''}" ${ed && (l !== 'reserve' || v === 'reserve' || full(m)) ? '' : 'disabled'} aria-pressed="${v === l}" aria-label="${ab[1]}" title="${ab[1]}" data-act="cu" data-m="${m.id}" data-p="${p}" data-v="${l}">${long ? ab[1] + (l === 'reserve' && v === 'reserve' ? ' ' + resN(m, p) : '') : ab[0]}</button>`;
+  return `<div class="seg rsp${long ? ' big' : ''}" role="group" aria-label="Risposta di ${nm(p)}">${b('y', ['Pres.', 'Presente'], 'present')}${b('r', ['Ris.', 'Riserva'], 'reserve')}${b('n', ['Ass.', 'Assente'], 'absent')}</div>`;
+}
+const CU_TXT = {present: 'presente', absent: 'assente', reserve: 'in riserva'};
+function cuAsk(m, p, v) {
+  const self = p === meIn(m.g), nx = resQ(m).find(x => x !== p), when = `${day(m.dt)} alle ${hm(m.dt)}`;
+  const who = nx ? `Il tuo posto passa a <b>${nm(nx)}</b>, prima riserva.` : 'Il posto resta libero: nessuno è in riserva.';
+  modal(`<h3 style="font-size:26px">${self ? (v === 'absent' ? 'Stai uscendo dalla partita' : 'Passi in riserva') : `${nm(p)} ${v === 'absent' ? 'esce dalla partita' : 'passa in riserva'}`}</h3>
+    <p style="margin-top:8px">${self ? `Rinunci al tuo posto per ${esc(when)}.` : `${nm(p)} perde il posto per ${esc(when)}.`} ${self ? who : who.replace('Il tuo posto', 'Il suo posto')}</p>
+    ${v === 'reserve' ? '<p class="small mut" style="margin-top:6px">Rientri solo se si libera un altro posto, dopo le riserve che sono già in coda.</p>' : ''}
+    <div class="row" style="margin-top:18px"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn ${v === 'absent' ? 'danger' : 'sp'}" data-act="cuok" data-m="${m.id}" data-p="${p}" data-v="${v}">${self ? (v === 'absent' ? 'Sì, esco' : 'Sì, vado in riserva') : 'Conferma'}</button></div>`);
+}
+async function setCu(m, p, v) {
+  const was = m.cu[p];
+  let want = v === 'present' && was !== 'present' && full(m) ? 'reserve' : v === 'reserve' && !full(m) ? 'present' : v;
+  m.cu[p] = want; m.ra[p] = Date.now();
+  if (want !== 'present') { m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p); }
+  if (was === 'present') { const nx = resQ(m)[0]; if (nx && counts(m).y < m.fmt * 2) m.cu[nx] = 'present'; }
+  render();
+  const st = await db(sb.rpc('set_callup', {p_match: m.id, p_player: p, p_status: v}));
+  if (st === null) return;
+  const got = typeof st === 'string' ? st : want;
+  const self = p === meIn(m.g);
+  if (got !== want || got !== m.cu[p]) await reload();
+  if (got === 'reserve' && v === 'present') toast(`Partita al completo: ${self ? 'sei' : pl(p).n + ' è'} la riserva n° ${resN(m, p) || 1}`);
+  else toast(`${pl(p).n}: ${CU_TXT[got]}`);
+  if (was === 'present') reloadSoon();
+}
+
 function modal(html) { const sh = document.getElementById('sheet'); sh.innerHTML = html; sh.scrollTop = 0; document.getElementById('ov').classList.add('open'); setTimeout(() => document.querySelector('#sheet input')?.focus(), 50); }
 function closeModal() { document.getElementById('ov').classList.remove('open'); if (dirty) safeRender(); }
 
@@ -1002,13 +1036,13 @@ document.addEventListener('click', async e => {
   const a = b.dataset.act;
   if (a === 'amode') { authMode = b.dataset.v; authErr = ''; authInfo = ''; render(); }
   else if (a === 'tab') { goTab(m, b.dataset.t); }
-  else if (a === 'cu') {
+  else if (a === 'cu' || a === 'cuok') {
     const p = b.dataset.p, v = b.dataset.v;
     if (!p || m.cu[p] === v) return;
-    m.cu[p] = v;
-    if (v === 'absent') { m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p); }
-    render();
-    await db(sb.rpc('set_callup', {p_match: m.id, p_player: p, p_status: v}), `${pl(p).n}: ${v === 'present' ? 'presente' : 'assente'}`);
+    // chi rinuncia al posto deve confermare: lo dice chi prende il suo posto
+    if (a === 'cu' && m.cu[p] === 'present' && v !== 'present') { cuAsk(m, p, v); return; }
+    if (a === 'cuok') closeModal();
+    setCu(m, p, v);
   }
   else if (a === 'bal') balance(m);
   else if (a === 'clr') { m.A.p = []; m.B.p = []; render(); saveTeams(m); toast('Squadre svuotate'); }
