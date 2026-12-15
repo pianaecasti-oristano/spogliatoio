@@ -615,13 +615,14 @@ function tSq(m) {
   const free = byPres(pres.filter(p => !sideOf(m, p)), m.g);
   const ed = canT(m) && m.st !== 'done', adm = isAdm(m.g);
   const f = t => m[t].p.reduce((s, p) => s + pl(p).r, 0);
-  const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed ? 'tap' : ''}" data-zone="${k}">
-    <div class="zh">${c ? tdot(c) : ''}${title} <span class="mut">${list.length}</span>${c ? `<span class="f">forza ${f(k)}</span>` : ''}</div>
+  const fullZ = k => k !== 'N' && m[k].p.length >= m.fmt;
+  const zone = (k, title, c, list, wide) => `<div class="zone ${wide ? 'wide' : ''} ${sel && ed && !fullZ(k) ? 'tap' : ''} ${fullZ(k) ? 'full' : ''}" data-zone="${k}">
+    <div class="zh">${c ? tdot(c) : ''}${title} <span class="mut"${c && fullZ(k) ? ' title="Squadra al completo"' : ''}>${c ? `${list.length}/${m.fmt}` : list.length}</span>${c ? `<span class="f">forza ${f(k)}</span>` : ''}</div>
     <div class="chips">${list.map(p => chip(p, ed, m)).join('') || `<span class="small mut">${ed ? 'Trascina qui i giocatori' : 'Nessuno'}</span>`}</div></div>`;
   const caps = m.caps.filter(p => pl(p)?.id);
   return `<div class="row"><h2>Componi le squadre</h2></div>
     ${m.st !== 'done' && (adm || caps.length) ? `<div class="card caps"><span><span class="small mut">Capitani</span><br><b>${caps.map(p => nm(p)).join(' e ') || 'nessuno'}</b></span>${adm ? `<button class="btn sm ghost" data-act="caps" data-m="${m.id}">${caps.length ? 'Cambia' : 'Scegli'}</button>` : ''}</div>` : ''}
-    ${ed ? `<p class="small mut" style="margin-bottom:10px">Trascina i giocatori, oppure tocca un giocatore e poi la squadra.</p>` : `<p class="lock" style="margin-bottom:10px">${caps.length ? 'Solo l\'admin e i capitani possono' : 'Solo l\'admin può'} comporre le squadre.</p>`}
+    ${ed ? `<p class="small mut" style="margin-bottom:10px">${sel ? `<b>${nm(sel)}</b> selezionato: tocca un giocatore dell'altra squadra per scambiarli${sideOf(m, sel) === 'A' && !fullZ('B') || sideOf(m, sel) === 'B' && !fullZ('A') || !sideOf(m, sel) && (!fullZ('A') || !fullZ('B')) ? ', oppure tocca una squadra per spostarlo' : ''}.` : `Massimo ${m.fmt} per squadra. Trascina i giocatori o tocca un giocatore e poi la squadra; a squadre complete tocca un giocatore e poi uno dell'altra squadra per scambiarli.`}</p>` : `<p class="lock" style="margin-bottom:10px">${caps.length ? 'Solo l\'admin e i capitani possono' : 'Solo l\'admin può'} comporre le squadre.</p>`}
     <div class="zones">
       ${zone('A', colName(m.A.c), m.A.c, m.A.p)}
       ${zone('B', colName(m.B.c), m.B.c, m.B.p)}
@@ -965,10 +966,26 @@ const saveTeams = m => db(sb.rpc('set_teams', {p_match: m.id, p_a: m.A, p_b: m.B
 // può comporre le squadre: admin, chi ha creato la partita, i capitani scelti dall'admin
 const canT = m => isAdm(m.g) || (m.cb && m.cb === user?.id) || m.caps.includes(meIn(m.g));
 const capB = (m, p) => m.caps.includes(p) ? ' <span class="capb" title="Capitano">C</span>' : '';
+// una squadra non può avere più giocatori del formato (5, 7 o 8): quando è piena si fanno solo scambi
 function moveP(m, p, z) {
+  const from = sideOf(m, p);
+  if (from === z || (!from && z === 'N')) { sel = null; render(); return; }
+  if ((z === 'A' || z === 'B') && m[z].p.length >= m.fmt) {
+    toast(`${colName(m[z].c)} è al completo (${m.fmt}): tocca ${pl(p).n} e poi un giocatore di ${colName(m[z].c)} per scambiarli`);
+    sel = p; render(); return;
+  }
   m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p);
   if (z === 'A' || z === 'B') m[z].p.push(p);
   sel = null; render(); saveTeams(m);
+}
+// scambio tra due giocatori di squadre diverse (o tra squadra e "Da assegnare"): ognuno prende il posto dell'altro
+function swapP(m, p, q) {
+  const sp = sideOf(m, p), sq = sideOf(m, q);
+  if (sp === sq) { sel = q; render(); return; }
+  if (sp) m[sp].p[m[sp].p.indexOf(p)] = q;
+  if (sq) m[sq].p[m[sq].p.indexOf(q)] = p;
+  sel = null; render(); saveTeams(m);
+  toast(`Scambio fatto: ${pl(p).n} ${sq ? 'va con ' + colName(m[sq].c) : 'esce dalla squadra'}, ${pl(q).n} ${sp ? 'va con ' + colName(m[sp].c) : 'esce dalla squadra'}`);
 }
 function balance(m) {
   let pres = Object.keys(m.cu).filter(p => m.cu[p] === 'present').sort((a, b) => pl(b).r - pl(a).r);
@@ -980,7 +997,8 @@ function balance(m) {
     pres = pres.filter(p => !gk.includes(p));
   }
   pres.forEach(p => {
-    const toA = m.A.p.length < m.B.p.length || (m.A.p.length === m.B.p.length && sa <= sb_);
+    if (m.A.p.length >= m.fmt && m.B.p.length >= m.fmt) return; // squadre al completo: gli altri restano da assegnare
+    const toA = m.B.p.length >= m.fmt || (m.A.p.length < m.fmt && (m.A.p.length < m.B.p.length || (m.A.p.length === m.B.p.length && sa <= sb_)));
     if (toA) { m.A.p.push(p); sa += pl(p).r; } else { m.B.p.push(p); sb_ += pl(p).r; }
   });
   render(); saveTeams(m); toast(`Squadre bilanciate: forza ${sa} contro ${sb_}${gk.length === 2 ? ', un portiere per parte' : ''}`);
@@ -1029,7 +1047,12 @@ document.addEventListener('click', async e => {
   const m = b && b.dataset.m ? mt(b.dataset.m) : null;
   if (!b) {
     const ch = e.target.closest('[data-drag]'), z = e.target.closest('[data-zone]');
-    if (ch) { sel = sel === ch.dataset.drag ? null : ch.dataset.drag; render(); return; }
+    if (ch) {
+      const q = ch.dataset.drag;
+      if (sel && sel !== q) swapP(mt(route.slice(2)), sel, q);
+      else { sel = sel === q ? null : q; render(); }
+      return;
+    }
     if (z && sel) { moveP(mt(route.slice(2)), sel, z.dataset.zone); return; }
     // tutto il riquadro della prossima partita apre la partita (non i pulsanti di risposta)
     const go = e.target.closest('[data-go]');
@@ -1512,16 +1535,20 @@ document.addEventListener('pointermove', e => {
   }
   e.preventDefault();
   drag.g.style.transform = `translate(${e.clientX - drag.ox}px,${e.clientY - drag.oy}px) scale(1.06)`;
-  const z = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-zone]');
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const oc = under?.closest('[data-drag]'), tc = oc && oc.dataset.drag !== drag.id && !oc.classList.contains('dghost') ? oc : null;
+  if (tc !== drag.hc) { drag.hc?.classList.remove('swp'); tc?.classList.add('swp'); drag.hc = tc; }
+  const z = tc ? null : under?.closest('[data-zone]');
   if (z !== drag.hot) { drag.hot?.classList.remove('hot'); z?.classList.add('hot'); drag.hot = z; }
 }, {passive:false});
 function endDrag(e, ok) {
   if (!drag) return;
   const d = drag; drag = null;
   if (!d.on) return;
-  d.g.remove(); d.el.classList.remove('lift'); d.hot?.classList.remove('hot');
+  d.g.remove(); d.el.classList.remove('lift'); d.hot?.classList.remove('hot'); d.hc?.classList.remove('swp');
   suppress = true; setTimeout(() => suppress = false, 50);
-  if (ok && d.hot) moveP(mt(route.slice(2)), d.id, d.hot.dataset.zone);
+  if (ok && d.hc) swapP(mt(route.slice(2)), d.id, d.hc.dataset.drag);
+  else if (ok && d.hot) moveP(mt(route.slice(2)), d.id, d.hot.dataset.zone);
   else if (dirty) safeRender();
 }
 document.addEventListener('pointerup', e => endDrag(e, true));

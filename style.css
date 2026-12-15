@@ -98,6 +98,8 @@ button{cursor:pointer}
 .zone.wide{grid-column:1/-1;min-height:90px}
 .zone.hot{border-color:var(--acc)}
 .zone.tap{border-color:var(--line)}
+.zone.full .zh .mut{color:var(--acc);font-weight:700}
+.chip.swp{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc);transform:scale(1.04)}
 .zh{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:8px}
 .zh .f{margin-left:auto;font-size:13px;color:var(--mut);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
