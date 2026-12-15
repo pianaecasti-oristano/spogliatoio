@@ -656,3 +656,37 @@ begin
   end if;
   return null;
 end $$;
+
+-- ---------- aggiornamento: ruolo mister (dicembre 2026) ----------
+-- Il mister, scelto dall'admin, può aggiungere giocatori alla rosa, creare partite (e modificare o eliminare quelle che ha creato lui)
+-- e comporre le squadre di tutte le partite. Tutto il resto resta all'admin.
+alter table public.players add column if not exists is_coach boolean not null default false;
+
+create or replace function public.is_mister(gid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from players where group_id = gid and user_id = auth.uid() and active and is_coach);
+$$;
+
+-- rosa: il mister aggiunge giocatori semplici (senza account, non admin, non mister)
+drop policy if exists p_ins on public.players;
+create policy p_ins on public.players for insert to authenticated with check (
+  is_admin(group_id) or (is_mister(group_id) and user_id is null and not is_admin and not is_coach and active));
+
+-- partite: il mister le crea a nome suo, e modifica o elimina solo quelle create da lui ancora da giocare
+drop policy if exists m_ins on public.matches;
+create policy m_ins on public.matches for insert to authenticated with check (
+  is_admin(group_id) or (is_mister(group_id) and created_by = auth.uid() and status = 'sched'));
+drop policy if exists m_upd_mister on public.matches;
+create policy m_upd_mister on public.matches for update to authenticated
+  using (is_mister(group_id) and created_by = auth.uid() and status = 'sched')
+  with check (is_mister(group_id) and created_by = auth.uid() and status = 'sched');
+drop policy if exists m_del_mister on public.matches;
+create policy m_del_mister on public.matches for delete to authenticated
+  using (is_mister(group_id) and created_by = auth.uid() and status = 'sched');
+
+-- squadre: admin, mister, chi ha creato la partita, capitani
+create or replace function public.can_teams(mid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from matches m where m.id = mid and (is_admin(m.group_id) or is_mister(m.group_id) or m.created_by = auth.uid()
+    or exists (select 1 from players p where p.group_id = m.group_id and p.user_id = auth.uid() and p.active and p.id = any(m.captains))));
+$$;

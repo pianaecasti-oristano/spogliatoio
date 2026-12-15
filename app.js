@@ -29,7 +29,7 @@ function hideSplash() {
 }
 setTimeout(hideSplash, 6000);
 // notifiche push
-const NOTI = [['conv','Nuova partita','quando l\'admin crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
+const NOTI = [['conv','Nuova partita','quando l\'admin o il mister crea una partita e ti convoca'],['rem','Promemoria','circa 3 ore prima della partita'],
   ['full','Partita al completo','quando si arriva al numero giusto di giocatori'],['drop','Qualcuno non c\'è più','quando un confermato disdice'],
   ['live','Diretta','calcio d\'inizio, gol, assist, autogol e punteggio'],['mvp','Fine partita e voto MVP','risultato finale e invito a votare']];
 let npref = {}, pushOn = null, pushBusy = false;
@@ -90,6 +90,11 @@ const resN = (m, p) => resQ(m).indexOf(p) + 1;
 const full = m => counts(m).y >= m.fmt * 2;
 const meIn = gid => P.find(p => p.g === gid && p.uid === user?.id && p.act)?.id || null;
 const isAdm = gid => !!P.find(p => p.g === gid && p.uid === user?.id && p.act && p.adm);
+// mister: aggiunge giocatori, crea partite (modifica/elimina le sue) e compone le squadre
+const isMis = gid => !!P.find(p => p.g === gid && p.uid === user?.id && p.act && p.mis);
+const isStaff = gid => isAdm(gid) || isMis(gid);
+const canEditM = m => isAdm(m.g) || (isMis(m.g) && m.cb === user?.id && m.st !== 'done');
+const roleTag = x => x.adm ? ' · admin' : x.mis ? ' · mister' : '';
 const myName = () => user?.user_metadata?.name || (user?.email || '').split('@')[0] || 'Io';
 const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const inviteUrl = g => location.origin + location.pathname + '#join-' + g.code;
@@ -155,7 +160,7 @@ async function reload() {
   const [gr, pr, mr, cr, er, vr, fr] = r.map(x => x.data);
   F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
-  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, act:r.active, inj:!!r.injured}));
+  P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, mis:!!r.is_coach, act:r.active, inj:!!r.injured}));
   G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code, ru:g.rules || '',
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
@@ -285,7 +290,7 @@ function vMatches() {
       <div class="row" style="margin-top:12px;justify-content:center"><a class="btn ghost nxopen" href="#m-${nx.id}">Apri</a></div></section>`;
   }
   const rest = up.filter(m => m !== nx);
-  h += `<div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
+  h += `<div class="row"><h2>In programma</h2>${isStaff(g.id) ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
     <div class="stack">${rest.map(matchCard).join('') || `<p class="card empty">${nx ? 'Nessun\'altra partita in programma.' : 'Nessuna partita in programma.'}</p>`}</div>`;
   const q = hf.q.trim().toLowerCase();
   const dn = ms.filter(m => m.st === 'done' && (!q || [...m.A.p, ...m.B.p].some(p => pl(p).n.toLowerCase().includes(q)))).reverse();
@@ -311,10 +316,10 @@ function vPlayers() {
   return `<h2>Rosa</h2><div class="card plist">${list.map(p => {
       const x = pl(p), s = stats(p, g.id);
       return `<a class="prow" href="#pl-${p}">${av(p)}<span class="pn"><b>${nm(p)}</b>${injB(p)}${x.sk ? ` <span class="ovr">${ovr(x.sk)}</span>` : ''}${p === me ? ' <span class="pill">tu</span>' : ''}<br>
-        <span class="small mut">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.uid ? ' · senza account' : ''}</span></span>
+        <span class="small mut">${posName(x.pos)} · livello ${x.r}${roleTag(x)}${!x.uid ? ' · senza account' : ''}</span></span>
         <span class="pc"><b>${s.pr}</b><span>pres.</span></span><span class="chev" aria-hidden="true">›</span></a>`;
     }).join('') || '<p class="empty">Nessun giocatore.</p>'}
-    ${adm ? `<form class="row" id="addp" data-g="${g.id}" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
+    ${isStaff(g.id) ? `<form class="row" id="addp" data-g="${g.id}" style="margin-top:12px;flex-wrap:nowrap"><input id="np" placeholder="Nome nuovo giocatore" maxlength="40" autocomplete="off" aria-label="Nome nuovo giocatore"><button class="btn">Aggiungi</button></form>` : ''}</div>
     <p class="note" style="margin-top:8px">In ordine di presenze. Tocca un giocatore per vedere le sue statistiche${adm ? ' e modificarlo' : ''}.</p>`;
 }
 
@@ -385,7 +390,7 @@ function vPlayer(id) {
   const x = P.find(p => p.id === id); if (!x) return loaded ? vPlayers() : '';
   const g = grp(x.g), s = stats(id, x.g), adm = isAdm(x.g), me = meIn(x.g) === id;
   hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px">${av(id, 'lg')}<div><div class="kick" style="margin:0">${esc(g?.n)}</div><h1>${nm(id)}</h1>
-    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${x.adm ? ' · admin' : ''}${!x.act ? ' · fuori rosa' : ''}${x.inj ? ' · <b style="color:#ff6b7f">infortunato</b>' : ''}</p></div></div></div>`);
+    <p style="margin-top:4px">${posName(x.pos)} · livello ${x.r}${roleTag(x)}${!x.act ? ' · fuori rosa' : ''}${x.inj ? ' · <b style="color:#ff6b7f">infortunato</b>' : ''}</p></div></div></div>`);
   const ms = M.filter(m => m.g === x.g && m.st === 'done' && sideOf(m, id)).sort((a, b) => b.dt - a.dt);
   const gpm = s.pr ? (s.g / s.pr).toFixed(2).replace('.', ',') : '0';
   // serie di risultati
@@ -601,7 +606,7 @@ function tConv(m) {
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
     ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
-    ${adm ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
+    ${canEditM(m) ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
 
 function chip(p, drag, m) {
@@ -622,7 +627,7 @@ function tSq(m) {
   const caps = m.caps.filter(p => pl(p)?.id);
   return `<div class="row"><h2>Componi le squadre</h2></div>
     ${m.st !== 'done' && (adm || caps.length) ? `<div class="card caps"><span><span class="small mut">Capitani</span><br><b>${caps.map(p => nm(p)).join(' e ') || 'nessuno'}</b></span>${adm ? `<button class="btn sm ghost" data-act="caps" data-m="${m.id}">${caps.length ? 'Cambia' : 'Scegli'}</button>` : ''}</div>` : ''}
-    ${ed ? `<p class="small mut" style="margin-bottom:10px">${sel ? `<b>${nm(sel)}</b> selezionato: tocca un giocatore dell'altra squadra per scambiarli${sideOf(m, sel) === 'A' && !fullZ('B') || sideOf(m, sel) === 'B' && !fullZ('A') || !sideOf(m, sel) && (!fullZ('A') || !fullZ('B')) ? ', oppure tocca una squadra per spostarlo' : ''}.` : `Massimo ${m.fmt} per squadra. Trascina i giocatori o tocca un giocatore e poi la squadra; a squadre complete tocca un giocatore e poi uno dell'altra squadra per scambiarli.`}</p>` : `<p class="lock" style="margin-bottom:10px">${caps.length ? 'Solo l\'admin e i capitani possono' : 'Solo l\'admin può'} comporre le squadre.</p>`}
+    ${ed ? `<p class="small mut" style="margin-bottom:10px">${sel ? `<b>${nm(sel)}</b> selezionato: tocca un giocatore dell'altra squadra per scambiarli${sideOf(m, sel) === 'A' && !fullZ('B') || sideOf(m, sel) === 'B' && !fullZ('A') || !sideOf(m, sel) && (!fullZ('A') || !fullZ('B')) ? ', oppure tocca una squadra per spostarlo' : ''}.` : `Massimo ${m.fmt} per squadra. Trascina i giocatori o tocca un giocatore e poi la squadra; a squadre complete tocca un giocatore e poi uno dell'altra squadra per scambiarli.`}</p>` : `<p class="lock" style="margin-bottom:10px">Solo ${caps.length ? 'admin, mister e capitani possono' : 'l\'admin e il mister possono'} comporre le squadre.</p>`}
     <div class="zones">
       ${zone('A', colName(m.A.c), m.A.c, m.A.p)}
       ${zone('B', colName(m.B.c), m.B.c, m.B.p)}
@@ -675,7 +680,7 @@ function tForm(m) {
       <select id="mod" data-m="${m.id}">${mods.map(x => `<option ${x === tm.f ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <label style="margin-top:12px">Colore casacca</label>
       <div class="sw">${COL.map(c => `<button aria-label="${c.n}" title="${c.n}" class="${c.c === tm.c ? 'on' : ''}" style="background:${c.c}" data-act="col" data-m="${m.id}" data-c="${c.c}" ${c.c === m[ft === 'A' ? 'B' : 'A'].c ? 'disabled' : ''}></button>`).join('')}</div>
-    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo l'admin e i capitani possono cambiare modulo e colori.</p>`}
+    </div>` : `<p class="lock" style="margin-bottom:10px">Modulo ${esc(tm.f)}. Solo admin, mister e capitani possono cambiare modulo e colori.</p>`}
     ${pitch(m, ed)}
     ${ed ? '<p class="small mut" style="margin-top:8px">Tocca due giocatori della stessa squadra per scambiarli di posizione. Il primo della lista va in porta.</p>' : ''}
     ${['A','B'].map(t => bench(t) ? `<p class="small" style="margin-top:6px"><b>Panchina ${colName(m[t].c)}:</b> ${bench(t)}</p>` : '').join('')}
@@ -876,7 +881,7 @@ function vProfile() {
     <h2>Ultime partite giocate</h2><div class="stack">${last.slice(0, 5).map(matchCard).join('') || '<p class="card empty">Nessuna partita giocata finora.</p>'}</div>
     <div class="row"><h2>I tuoi gruppi</h2><button class="btn sm ghost sp" data-act="newg" style="margin-top:18px">+ Nuovo gruppo</button></div>
     <div class="stack">${G.map(g => `<button class="card grp" data-act="pickg" data-g="${g.id}"><span class="gi" style="background:${g.c}">${esc(g.n[0])}</span>
-      <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
+      <span style="flex:1"><b>${esc(g.n)}</b><br><span class="mut small">${g.pl.length} giocatori${isAdm(g.id) ? ' · sei admin' : isMis(g.id) ? ' · sei mister' : ''}</span></span>${g.id === curG()?.id ? '<span class="pill on">attivo</span>' : '<span class="pill">apri</span>'}</button>`).join('') || '<p class="card empty">Nessun gruppo.</p>'}</div>
     ${joinForm()}
     ${standalone() ? '' : `<h2>Installa l'app</h2><div class="card">${installEvt ? '<p class="small mut" style="margin-bottom:10px">Aggiungi Terzo Tempo alla schermata Home: si apre come un\'app.</p><button class="btn" data-act="install">Installa</button>'
       : ios ? '<p class="small">Su iPhone: in Safari tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi a schermata Home</b>.</p>'
@@ -921,7 +926,7 @@ function render() {
   if (tb && (tb.offsetLeft + tb.offsetWidth > tb.parentElement.scrollLeft + tb.parentElement.clientWidth || tb.offsetLeft < tb.parentElement.scrollLeft)) tb.parentElement.scrollLeft = tb.offsetLeft - 16;
   const top = r.startsWith('m-') ? '#home' : r.startsWith('pl-') ? (back || '#giocatori') : r.startsWith('f-') ? (back || '#campi') : null;
   document.getElementById('bk').innerHTML = user && top ? `<a class="back" href="${top}" aria-label="Indietro" style="display:grid;place-items:center;text-decoration:none">‹</a>` : '';
-  document.getElementById('role').innerHTML = gid && isAdm(gid) ? 'Ruolo: <b>Admin</b>' : gid ? 'Giocatore' : '';
+  document.getElementById('role').innerHTML = gid && isAdm(gid) ? 'Ruolo: <b>Admin</b>' : gid && isMis(gid) ? 'Ruolo: <b>Mister</b>' : gid ? 'Giocatore' : '';
   document.getElementById('role').style.display = gid ? '' : 'none';
   const sec = r.startsWith('m-') ? 'home' : r.startsWith('pl-') ? (back === '#stats' ? 'stats' : 'giocatori') : r.startsWith('f-') ? (back?.startsWith('#m-') ? 'home' : 'campi') : r;
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.n === sec));
@@ -963,8 +968,8 @@ async function loadJoin() {
 
 /* ---------- azioni ---------- */
 const saveTeams = m => db(sb.rpc('set_teams', {p_match: m.id, p_a: m.A, p_b: m.B}));
-// può comporre le squadre: admin, chi ha creato la partita, i capitani scelti dall'admin
-const canT = m => isAdm(m.g) || (m.cb && m.cb === user?.id) || m.caps.includes(meIn(m.g));
+// può comporre le squadre: admin, mister, chi ha creato la partita, i capitani scelti dall'admin
+const canT = m => isStaff(m.g) || (m.cb && m.cb === user?.id) || m.caps.includes(meIn(m.g));
 const capB = (m, p) => m.caps.includes(p) ? ' <span class="capb" title="Capitano">C</span>' : '';
 // una squadra non può avere più giocatori del formato (5, 7 o 8): quando è piena si fanno solo scambi
 function moveP(m, p, z) {
@@ -1282,6 +1287,7 @@ document.addEventListener('click', async e => {
       <div><label>Ruolo preferito</label><div class="lvsel pos" id="ppos" data-v="${p.pos}">${POS.map(([k, n]) => `<button type="button" class="${k === p.pos ? 'on' : ''}" data-act="pos" data-v="${k}">${n}</button>`).join('')}</div></div>
       <div><label>Livello (per bilanciare le squadre)</label><div class="lvsel" id="plv" data-v="${p.r}">${[1,2,3,4,5].map(n => `<button type="button" class="${n === p.r ? 'on' : ''}" data-act="lv" data-v="${n}">${n}</button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" id="padm" ${p.adm ? 'checked' : ''} ${self ? 'disabled' : ''}> Admin del gruppo</label>
+      <label class="check"><input type="checkbox" id="pmis" ${p.mis ? 'checked' : ''}> Mister <span class="small mut">(aggiunge giocatori, crea partite e fa le squadre)</span></label>
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div>
       ${self ? '' : `<button type="button" class="btn ghost" style="width:100%" data-act="rmp" data-p="${p.id}">Togli dalla rosa di ${esc(g.n)}</button>`}</form>`);
   }
@@ -1309,7 +1315,7 @@ document.addEventListener('click', async e => {
   else if (a === 'tpwc') { try { await navigator.clipboard.writeText(b.dataset.v); toast('Password copiata'); } catch { toast('Copiala a mano'); } }
   else if (a === 'rmp') {
     closeModal(); const p = pl(b.dataset.p); p.act = false;
-    await db(sb.from('players').update({active: false, is_admin: false}).eq('id', p.id), `${p.n} tolto dalla rosa`);
+    await db(sb.from('players').update({active: false, is_admin: false, is_coach: false}).eq('id', p.id), `${p.n} tolto dalla rosa`);
     if (route.startsWith('pl-')) location.hash = 'giocatori';
     await reload();
   }
@@ -1457,6 +1463,7 @@ document.addEventListener('submit', async e => {
     const lv = +document.getElementById('plv').dataset.v, adm = document.getElementById('padm');
     const upd = {name: v('pn').trim(), level: lv, pos: document.getElementById('ppos').dataset.v};
     if (!adm.disabled) upd.is_admin = adm.checked;
+    upd.is_coach = document.getElementById('pmis').checked;
     closeModal();
     if (await db(sb.from('players').update(upd).eq('id', f.dataset.p), 'Giocatore aggiornato')) await reload();
   } else if (f.id === 'skf') {
