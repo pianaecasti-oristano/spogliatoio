@@ -403,6 +403,7 @@ function waMsgs(m) {
     const y = who('present'), w = who('pending'), miss = need - y.length;
     out.push(['Convocazione', `⚽ *${when}*\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nConvocazioni aperte, rispondi qui 👉 ${url}`]);
     out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi, ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + list(y) : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}\n${miss > 0 ? (miss === 1 ? 'Manca 1 giocatore.' : `Mancano ${miss} giocatori.`) : 'Siamo al completo! 💪'}\n👉 ${url}`]);
+    if (y.length) out.push(['Convocazioni chiuse', `🔒 *Convocazioni chiuse*\n📅 ${when} · ${m.loc}\n✅ Giocano (${y.length}/${need}):\n${list(y)}\n${miss > 0 ? `⚠️ ${miss === 1 ? 'Manca ancora 1 giocatore.' : `Mancano ancora ${miss} giocatori.`}` : 'Ci vediamo in campo! ⚽'}\n👉 ${url}`]);
     if (miss > 0) out.push(['Cerchiamo giocatori', `🆘 ${miss === 1 ? 'Manca *1 giocatore*' : `Mancano *${miss} giocatori*`}\n📅 ${when} · ${m.loc}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nChi viene? 👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `\n${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*\n${list(m[t].p.map(p => pl(p).n)) || '—'}`).join('\n')}\n\n👉 ${url}`]);
