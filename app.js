@@ -78,7 +78,9 @@ const day = t => fmtD(t, {weekday:'short', day:'numeric', month:'short'});
 const sideOf = (m, p) => m.A.p.includes(p) ? 'A' : m.B.p.includes(p) ? 'B' : null;
 // squadra a cui va il gol: l'autogol conta per gli avversari di chi l'ha fatto
 const gs = (m, g) => { const s = sideOf(m, g.p); return g.o ? (s === 'A' ? 'B' : s === 'B' ? 'A' : null) : s; };
-const score = m => { let a = 0, b = 0; m.goals.forEach(g => { const s = gs(m, g); if (s === 'A') a++; else if (s === 'B') b++; }); return {a, b}; };
+// risultato scritto a mano dall'admin (anche senza marcatori), altrimenti calcolato dai gol
+const score = m => m.sa != null ? {a:m.sa, b:m.sb} : gscore(m);
+const gscore = m => { let a = 0, b = 0; m.goals.forEach(g => { const s = gs(m, g); if (s === 'A') a++; else if (s === 'B') b++; }); return {a, b}; };
 const tally = m => { const t = {}; Object.values(m.votes).forEach(p => t[p] = (t[p] || 0) + 1); return t; };
 const leader = m => { const t = tally(m); let best = null; for (const k in t) if (!best || t[k] > t[best]) best = k; return best; };
 const closed = m => m.st === 'done' && m.vd && Date.now() > m.vd;
@@ -165,7 +167,7 @@ async function reload() {
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
-    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
+    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, sa:m.score_a, sb:m.score_b, lk:!!m.score_locked, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
   const off = new Set(P.filter(p => !p.act).map(p => p.id));
   cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) { m.cu[c.player_id] = c.status; m.ra[c.player_id] = c.responded_at ? Date.parse(c.responded_at) : 0; } });
@@ -746,6 +748,7 @@ function mStats(m) {
   ['A','B'].forEach(k => T[k].f = m[k].p.reduce((s, p) => s + pl(p).r, 0));
   m.goals.forEach(g => { const x = by[g.p], t = gs(m, g); if (t) T[t].g++; if (x && !g.o) x.g++; if (g.a && by[g.a]) { by[g.a].a++; T[by[g.a].s].a++; } });
   m.cards.forEach(c => { const x = by[c.p]; if (x) { x[c.k]++; T[x.s][c.k]++; } });
+  if (m.sa != null) { T.A.g = m.sa; T.B.g = m.sb; }
   ps.sort((a, b) => (b.g * 2 + b.a) - (a.g * 2 + a.a) || b.v - a.v || pl(a.p).n.localeCompare(pl(b.p).n));
   return {T, ps};
 }
@@ -766,12 +769,18 @@ function tTab(m) {
   const ed = isAdm(m.g), ev = evs(m);
   const has = m.A.p.length + m.B.p.length > 0;
   const opts = blank => (blank ? '<option value="">Nessun assist</option>' : '') + ['A','B'].map(t => `<optgroup label="${colName(m[t].c)}">${m[t].p.map(p => `<option value="${p}">${nm(p)}</option>`).join('')}</optgroup>`).join('');
-  let h = `<h2>Tabellino</h2><div class="card">${scoreBoard(m, m.st === 'done' ? 'Finale' : 'Risultato calcolato dai gol inseriti')}
-    ${m.st === 'done' && has ? `<button class="btn" style="margin-top:14px;width:100%" data-act="shot" data-m="${m.id}">Condividi il risultato</button>` : ''}</div>`;
+  const gsc = gscore(m), hand = m.sa != null, diff = hand && (gsc.a !== m.sa || gsc.b !== m.sb);
+  const note = m.st !== 'done' ? 'Risultato calcolato dai gol inseriti' : m.lk ? '🔒 Risultato confermato' : hand ? 'Finale, scritto a mano' : 'Finale';
+  let h = `<h2>Tabellino</h2><div class="card">${scoreBoard(m, note)}
+    ${diff && m.goals.length ? `<p class="small mut" style="text-align:center">Dai gol del tabellino sarebbe ${gsc.a}–${gsc.b}</p>` : ''}
+    ${m.st === 'done' && has ? `<button class="btn" style="margin-top:14px;width:100%" data-act="shot" data-m="${m.id}">Condividi il risultato</button>` : ''}
+    ${ed && m.st === 'done' ? m.lk ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="unlk" data-m="${m.id}">🔓 Sblocca il risultato</button>`
+      : `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="scr" data-m="${m.id}">✏️ Modifica risultato</button>` : ''}</div>`;
   if (!has) return h + '<p class="card empty" style="margin-top:10px">Componi prima le squadre per compilare il tabellino.</p>';
-  h += evList(m, ed);
+  h += evList(m, ed && !m.lk);
   if (m.st === 'done') h += tStats(m);
-  if (ed) {
+  if (ed && m.lk) h += '<p class="lock">Risultato confermato: per cambiare il tabellino prima sbloccalo.</p>';
+  else if (ed) {
     h += `<h2>Aggiungi evento</h2><form class="card" id="evf" data-m="${m.id}">
       <div class="seg" style="margin-bottom:12px"><button type="button" class="${evk === 'g' ? 'on' : ''}" data-act="evk" data-k="g" style="flex:1">Gol</button><button type="button" class="${evk === 'o' ? 'on' : ''}" data-act="evk" data-k="o" style="flex:1">Autogol</button><button type="button" class="${evk === 'c' ? 'on' : ''}" data-act="evk" data-k="c" style="flex:1">Cartellino</button></div>
       <div class="fg">
@@ -1187,6 +1196,32 @@ document.addEventListener('click', async e => {
     const id = b.dataset.id;
     m.goals = m.goals.filter(x => x.id !== id); m.cards = m.cards.filter(x => x.id !== id); render();
     await db(sb.from('events').delete().eq('id', id), 'Evento eliminato');
+  }
+  else if (a === 'scr') {
+    const s = score(m), inp = (id, t, v) => `<div style="flex:1;text-align:center"><label for="${id}">${tdot(m[t].c)} ${colName(m[t].c)}</label><input id="${id}" type="number" min="0" max="99" inputmode="numeric" value="${v}" style="text-align:center;font-size:28px;font-weight:700"></div>`;
+    modal(`<h3 style="font-size:26px">Modifica risultato</h3>
+      <p class="small mut">Scrivi il risultato finale: marcatori e assist non servono.${m.goals.length ? ` Dai gol del tabellino sarebbe ${gscore(m).a}–${gscore(m).b}.` : ''}</p>
+      <div class="row" style="flex-wrap:nowrap;align-items:flex-end;margin-top:10px">${inp('sca', 'A', s.a)}<b style="font-size:28px;padding-bottom:8px">–</b>${inp('scb', 'B', s.b)}</div>
+      <label class="row" style="flex-wrap:nowrap;gap:10px;margin-top:14px;font-weight:600"><input type="checkbox" id="sclk" style="width:22px;height:22px;flex:none"> Confermo il risultato e lo blocco</label>
+      <p class="small mut" style="margin-top:4px">Bloccato, nessuno lo cambia più (né il tabellino) finché un admin non lo sblocca.</p>
+      <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Annulla</button>${m.sa != null ? `<button class="btn ghost" data-act="scrz" data-m="${m.id}">Usa i gol</button>` : ''}<button class="btn sp" data-act="scrok" data-m="${m.id}">Salva</button></div>`);
+  }
+  else if (a === 'scrok' || a === 'scrz') {
+    const z = a === 'scrz', n = id => Math.trunc(+document.getElementById(id).value);
+    const x = z ? null : n('sca'), y = z ? null : n('scb'), lk = !z && document.getElementById('sclk').checked;
+    if (!z && !([x, y].every(k => Number.isInteger(k) && k >= 0 && k <= 99))) { toast('Scrivi due numeri da 0 a 99'); return; }
+    closeModal();
+    if (await db(sb.rpc('set_score', {p_match: m.id, p_a: x, p_b: y, p_lock: lk}), z ? 'Risultato di nuovo calcolato dai gol' : lk ? `Risultato ${x}–${y} confermato e bloccato` : `Risultato ${x}–${y} salvato`)) {
+      m.sa = x; m.sb = y; m.lk = lk; render();
+    }
+  }
+  else if (a === 'unlk') {
+    modal(`<h3 style="font-size:26px">Sbloccare il risultato?</h3><p class="mut">Torna modificabile, e si possono di nuovo cambiare i gol del tabellino.</p>
+      <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" data-act="unlkok" data-m="${m.id}">Sblocca</button></div>`);
+  }
+  else if (a === 'unlkok') {
+    closeModal();
+    if (await db(sb.rpc('unlock_score', {p_match: m.id}), 'Risultato sbloccato')) { m.lk = false; render(); }
   }
   else if (a === 'close') {
     m.ca = Math.round(el(m)); m.cs = null;

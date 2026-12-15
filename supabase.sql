@@ -690,3 +690,63 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from matches m where m.id = mid and (is_admin(m.group_id) or is_mister(m.group_id) or m.created_by = auth.uid()
     or exists (select 1 from players p where p.group_id = m.group_id and p.user_id = auth.uid() and p.active and p.id = any(m.captains))));
 $$;
+-- ---------- aggiornamento: risultato a mano e risultato bloccato (dicembre 2026) ----------
+-- L'admin può scrivere il risultato di una partita conclusa senza segnare marcatori e assist,
+-- e confermarlo: un risultato bloccato non cambia più (né il numero né i gol del tabellino) finché l'admin non lo sblocca.
+alter table public.matches add column if not exists score_a int check (score_a between 0 and 99);
+alter table public.matches add column if not exists score_b int check (score_b between 0 and 99);
+alter table public.matches add column if not exists score_locked boolean not null default false;
+
+-- i campi del risultato si cambiano solo con le funzioni qui sotto
+create or replace function public.tg_score_guard() returns trigger
+language plpgsql as $$
+begin
+  if (new.score_a, new.score_b, new.score_locked) is distinct from (old.score_a, old.score_b, old.score_locked)
+     and coalesce(current_setting('app.score_rpc', true), '') <> '1' then
+    raise exception 'Il risultato si cambia da "Modifica risultato"';
+  end if;
+  if old.score_locked and new.status <> old.status then raise exception 'Risultato bloccato: sbloccalo prima'; end if;
+  return new;
+end $$;
+drop trigger if exists score_guard on public.matches;
+create trigger score_guard before update on public.matches for each row execute function public.tg_score_guard();
+
+-- tabellino fermo quando il risultato è bloccato
+create or replace function public.tg_events_lock() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from matches where id = coalesce(new.match_id, old.match_id) and score_locked) then
+    raise exception 'Risultato bloccato: sbloccalo prima di cambiare il tabellino';
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists events_lock on public.events;
+create trigger events_lock before insert or update or delete on public.events for each row execute function public.tg_events_lock();
+
+-- p_a/p_b null = risultato calcolato dai gol; p_lock true = conferma e blocca (fissa i numeri)
+create or replace function public.set_score(p_match uuid, p_a int, p_b int, p_lock boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or not is_admin(m.group_id) then raise exception 'Solo l''admin cambia il risultato'; end if;
+  if m.status <> 'done' then raise exception 'Prima concludi la partita'; end if;
+  if m.score_locked then raise exception 'Risultato bloccato: sbloccalo prima'; end if;
+  if (p_a is null) <> (p_b is null) then raise exception 'Scrivi i gol di tutte e due le squadre'; end if;
+  if p_lock and p_a is null then raise exception 'Per bloccarlo scrivi il risultato'; end if;
+  perform set_config('app.score_rpc', '1', true);
+  update matches set score_a = p_a, score_b = p_b, score_locked = coalesce(p_lock, false) where id = p_match;
+  perform set_config('app.score_rpc', '', true);
+end $$;
+
+create or replace function public.unlock_score(p_match uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or not is_admin(m.group_id) then raise exception 'Solo l''admin sblocca il risultato'; end if;
+  perform set_config('app.score_rpc', '1', true);
+  update matches set score_locked = false where id = p_match;
+  perform set_config('app.score_rpc', '', true);
+end $$;
+grant execute on function public.set_score(uuid, int, int, boolean), public.unlock_score(uuid) to authenticated;
