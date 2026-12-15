@@ -393,17 +393,17 @@ const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','
 const numEmo = n => n <= 10 ? (n === 10 ? '🔟' : n + '\uFE0F\u20E3') : n + '.';
 const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
 function waMsgs(m) {
-  const url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2, c = counts(m);
+  const url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2;
   const when = `${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))}, ${hm(m.dt)}`;
   const today = new Date(m.dt).toDateString() === new Date().toDateString();
   const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
   const list = a => a.map((n, i) => `${numEmo(i + 1)} ${n}`).join('\n');
   const out = [];
   if (m.st !== 'done') {
-    out.push(['Convocazione', `⚽ *${when}*\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}\nSiamo in ${need}, rispondi qui 👉 ${url}`]);
     const y = who('present'), w = who('pending'), miss = need - y.length;
+    out.push(['Convocazione', `⚽ *${when}*\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nConvocazioni aperte, rispondi qui 👉 ${url}`]);
     out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi, ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + list(y) : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}\n${miss > 0 ? (miss === 1 ? 'Manca 1 giocatore.' : `Mancano ${miss} giocatori.`) : 'Siamo al completo! 💪'}\n👉 ${url}`]);
-    if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 ${need - c.y === 1 ? 'Manca *1 giocatore*' : `Mancano *${need - c.y} giocatori*`}\n📅 ${when} · ${m.loc}\nChi viene? 👉 ${url}`]);
+    if (miss > 0) out.push(['Cerchiamo giocatori', `🆘 ${miss === 1 ? 'Manca *1 giocatore*' : `Mancano *${miss} giocatori*`}\n📅 ${when} · ${m.loc}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nChi viene? 👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `\n${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*\n${list(m[t].p.map(p => pl(p).n)) || '—'}`).join('\n')}\n\n👉 ${url}`]);
   if (m.st === 'done') {
