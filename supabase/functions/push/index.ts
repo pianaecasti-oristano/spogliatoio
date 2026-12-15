@@ -25,7 +25,7 @@ const when = (d: string) => new Intl.DateTimeFormat('it-IT', { weekday: 'short',
 const hour = (d: string) => new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date(d));
 
 // chi riceve cosa: preferenza da controllare e se servono solo i convocati che non hanno detto di no
-const PREF: Record<string, string> = { conv: 'conv', rem: 'rem', full: 'full', drop: 'drop', kick: 'live', goal: 'live', end: 'mvp' };
+const PREF: Record<string, string> = { conv: 'conv', rem: 'rem', full: 'full', drop: 'drop', promo: 'conv', kick: 'live', goal: 'live', end: 'mvp' };
 
 Deno.serve(async req => {
   const c = await getCfg();
@@ -61,6 +61,10 @@ Deno.serve(async req => {
   else if (b.t === 'drop') {
     const { count } = await db.from('callups').select('*', { count: 'exact', head: true }).eq('match_id', m.id).eq('status', 'present');
     title = `${pn(b.p)} non c'è`; body = `Ha disdetto per ${when(m.starts_at)}. Confermati: ${count ?? 0} su ${m.fmt * 2}.`;
+  }
+  else if (b.t === 'promo') {
+    only = [b.p];
+    title = `Sei dentro! ⚽ · ${gname}`; body = `Si è liberato un posto per ${when(m.starts_at)}: da riserva passi tra i presenti. Se non puoi più, avvisa nell'app.`;
   }
   else if (b.t === 'kick') { const s = await score(); title = 'Si parte!'; body = `${s.line} · segui la diretta nell'app.`; }
   else if (b.t === 'goal') {

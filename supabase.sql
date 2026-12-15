@@ -573,3 +573,86 @@ $$;
 
 -- ---------- regole del gruppo (dicembre 2026) ----------
 alter table public.groups add column if not exists rules text not null default '' check (length(rules) <= 3000);
+
+-- ---------- riserve (dicembre 2026) ----------
+-- a partita piena chi dice "ci sono" entra in riserva; se un presente rinuncia, la prima riserva (in ordine di risposta) prende il suo posto
+alter table public.callups drop constraint if exists callups_status_check;
+alter table public.callups add constraint callups_status_check check (status in ('pending', 'present', 'absent', 'reserve'));
+
+-- porta tra i presenti le riserve, in ordine di risposta, finché ci sono posti liberi
+create or replace function public.fill_reserves(p_match uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare need int; n int; r uuid;
+begin
+  select fmt * 2 into need from matches where id = p_match and status = 'sched';
+  if need is null then return; end if;
+  loop
+    select count(*) into n from callups where match_id = p_match and status = 'present';
+    exit when n >= need;
+    select player_id into r from callups where match_id = p_match and status = 'reserve' order by responded_at nulls last, player_id limit 1;
+    exit when r is null;
+    update callups set status = 'present' where match_id = p_match and player_id = r;
+  end loop;
+end $$;
+revoke all on function public.fill_reserves from public, anon, authenticated;
+
+drop function if exists public.set_callup(uuid, uuid, text);
+create function public.set_callup(p_match uuid, p_player uuid, p_status text) returns text
+language plpgsql security definer set search_path = public as $$
+declare m matches; was text; st text := p_status; n int;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if m.status <> 'sched' then raise exception 'Convocazioni chiuse'; end if;
+  if p_status not in ('present', 'absent', 'reserve') then raise exception 'Risposta non valida'; end if;
+  if not (is_admin(m.group_id) or exists (select 1 from players where id = p_player and group_id = m.group_id and user_id = auth.uid())) then
+    raise exception 'Non puoi cambiare questa risposta';
+  end if;
+  select status into was from callups where match_id = p_match and player_id = p_player;
+  if was = st then return st; end if;
+  -- a partita piena "ci sono" diventa riserva; la riserva esiste solo a partita piena
+  select count(*) into n from callups where match_id = p_match and status = 'present';
+  if st = 'present' and n >= m.fmt * 2 then st := 'reserve'; end if;
+  if st = 'reserve' and n < m.fmt * 2 then st := 'present'; end if;
+  if was = st then return st; end if;
+  insert into callups(match_id, player_id, status, responded_at) values (p_match, p_player, st, now())
+  on conflict (match_id, player_id) do update set status = excluded.status, responded_at = now();
+  if st <> 'present' then
+    update matches set
+      team_a = jsonb_set(team_a, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_a->'p') x where x <> to_jsonb(p_player::text)), '[]')),
+      team_b = jsonb_set(team_b, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_b->'p') x where x <> to_jsonb(p_player::text)), '[]'))
+    where id = p_match;
+  end if;
+  if was = 'present' then perform fill_reserves(p_match); end if;
+  return st;
+end $$;
+revoke all on function public.set_callup from public, anon;
+grant execute on function public.set_callup to authenticated;
+
+-- chi esce dalla rosa libera il posto: entra la prima riserva
+create or replace function public.tg_callup_gone() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.status = 'present' then perform fill_reserves(old.match_id); end if;
+  return null;
+end $$;
+drop trigger if exists callup_gone on public.callups;
+create trigger callup_gone after delete on public.callups for each row execute function public.tg_callup_gone();
+
+-- notifiche: alla riserva che entra arriva "Sei dentro"; niente "partita al completo" per un semplice cambio
+create or replace function public.tg_push_callup() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare was text := case when tg_op = 'UPDATE' then old.status else 'pending' end; n int; mx int;
+begin
+  if new.status = was then return null; end if;
+  if was = 'present' and new.status = 'absent' then
+    perform push_send(jsonb_build_object('t', 'drop', 'm', new.match_id, 'p', new.player_id));
+  elsif was = 'reserve' and new.status = 'present' then
+    perform push_send(jsonb_build_object('t', 'promo', 'm', new.match_id, 'p', new.player_id));
+  elsif new.status = 'present' then
+    select count(*) into n from callups where match_id = new.match_id and status = 'present';
+    select fmt * 2 into mx from matches where id = new.match_id and status = 'sched';
+    if n = mx then perform push_send(jsonb_build_object('t', 'full', 'm', new.match_id)); end if;
+  end if;
+  return null;
+end $$;
