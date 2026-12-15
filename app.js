@@ -282,7 +282,7 @@ function vMatches() {
       <div class="big">${esc(day(nx.dt))} · ${hm(nx.dt)}</div>
       <div class="small">${c.y} presenti${c.r ? `, ${c.r} ${c.r === 1 ? 'riserva' : 'riserve'}` : ''}, ${c.w} in attesa</div>
       ${me && nx.st === 'sched' ? `<div class="nxcu">${cuSeg(nx, me, true, true)}${full(nx) && r !== 'present' && r !== 'reserve' ? '<p class="small" style="margin-top:6px">Partita al completo: rispondendo Presente entri in riserva.</p>' : ''}</div>` : ''}
-      <div class="row" style="margin-top:12px;justify-content:center"><a class="btn ghost" href="#m-${nx.id}">Apri</a></div></section>`;
+      <div class="row" style="margin-top:12px;justify-content:center"><a class="btn ghost nxopen" href="#m-${nx.id}">Apri</a></div></section>`;
   }
   const rest = up.filter(m => m !== nx);
   h += `<div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
