@@ -356,7 +356,7 @@ function vStats() {
   if (!g) { gHead(null, 'Statistiche'); return noGroup(); }
   const me = meIn(g.id), done = M.filter(m => m.g === g.id && m.st === 'done');
   const rows = g.pl.map(p => ({p, ...stats(p, g.id)}));
-  const goals = done.reduce((s, m) => s + m.goals.length, 0);
+  const goals = done.reduce((s, m) => { const x = score(m); return s + x.a + x.b; }, 0);
   gHead(g, 'Statistiche', `${done.length} ${done.length === 1 ? 'partita giocata' : 'partite giocate'}`);
   if (!done.length) return '<p class="card empty" style="margin-top:18px">Le statistiche compaiono dopo la prima partita conclusa.</p>';
   const best = (k, f = r => r[k]) => rows.filter(r => f(r) > 0).sort((a, b) => f(b) - f(a) || b.pr - a.pr)[0];
