@@ -45,7 +45,7 @@ const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.char
 const avc = id => AVC[hash(id) % AVC.length];
 const av = (id, cls = '') => `<span class="av ${cls}" style="background:${avc(id)}">${ini(id)}</span>`;
 const grp = id => G.find(g => g.id === id);
-const mt = id => M.find(m => m.id === id);
+const mt = id => M.find(m => m.id === id) || (/^[0-9a-f]{8}$/.test(id) ? M.find(m => m.id.startsWith(id)) : undefined);
 const colName = c => (COL.find(x => x.c === c) || {n:'Squadra'}).n;
 const light = c => ['#f4f4f1','#ffc61a'].includes(c);
 const tdot = c => `<span class="dot" style="background:${c}"></span>`;
@@ -393,7 +393,7 @@ const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','
 const numEmo = n => n <= 10 ? (n === 10 ? '🔟' : n + '\uFE0F\u20E3') : n + '.';
 const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
 function waMsgs(m) {
-  const url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2;
+  const url = location.origin + location.pathname + '#m-' + m.id.slice(0, 8), need = m.fmt * 2;
   const when = `${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))}, ${hm(m.dt)}`;
   const today = new Date(m.dt).toDateString() === new Date().toDateString();
   const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
@@ -910,6 +910,8 @@ function go() {
   // vecchi indirizzi: #g-<id> apre quel gruppo, #storico le partite
   if (h.startsWith('g-')) { setG(h.slice(2)); h = 'home'; history.replaceState(null, '', '#home'); }
   if (h === 'storico') { h = 'home'; history.replaceState(null, '', '#home'); }
+  // link corto delle partite: #m-<primi 8 caratteri>
+  if (/^m-[0-9a-f]{8}$/.test(h)) { const m = M.find(x => x.id.startsWith(h.slice(2))); if (m) { h = 'm-' + m.id; history.replaceState(null, '', '#' + h); } }
   if (h.startsWith('m-')) { const m = mt(h.slice(2)); if (m) setG(m.g); }
   if (h.startsWith('f-')) { const f = fd(h.slice(2)); if (f) setG(f.g); back = route.startsWith('m-') ? '#' + route : route.startsWith('f-') ? back : null; }
   if (h.startsWith('pl-')) { const p = P.find(x => x.id === h.slice(3)); if (p) setG(p.g); back = ['stats', 'giocatori', 'profilo'].includes(route) ? '#' + route : route.startsWith('pl-') ? back : null; }
