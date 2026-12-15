@@ -40,7 +40,30 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const pl = id => P.find(p => p.id === id) || {id, n:'?', r:3, pos:'J'};
 const nm = id => esc(pl(id).n);
 const injB = id => pl(id)?.inj ? ' <span class="inj" title="Infortunato" role="img" aria-label="infortunato">✚</span>' : '';
-const ini = id => esc(pl(id).n.slice(0, 2).toUpperCase());
+/* iniziali: prima lettera del nome + iniziale del cognome (o della seconda parte del nick, es. MaxLocomotiva90 → ML);
+   con un nome solo, un'altra lettera del nome scelta in modo che nel gruppo non ci siano due iniziali uguali */
+const iniOpts = n => {
+  const w = String(n || '?').split(/[\s._\-'’]+|(?<=[a-zà-ÿ])(?=[A-Z])|(?<=[^\d])(?=\d)/).map(x => x.replace(/[^\p{L}\d]/gu, '')).filter(Boolean);
+  if (!w.length) return ['?'];
+  const f = w[0][0], o = [];
+  if (w.length > 1) w.slice(1).forEach(x => o.push(f + x[0]));
+  const rest = w.join('').slice(1), cons = [...rest].filter(c => !/[aeiouàèéìòù\d]/i.test(c)), voc = [...rest].filter(c => /[aeiouàèéìòù]/i.test(c));
+  [...cons, ...voc, ...rest].forEach(c => o.push(f + c));
+  o.push(f);
+  return [...new Set(o.map(x => x.toUpperCase()))];
+};
+let iniP = null, iniM = {};
+const ini = id => {
+  if (iniP !== P) {
+    iniP = P; iniM = {};
+    const used = {};
+    [...P].sort((a, b) => (iniOpts(b.n).length > 1 && /\s|[a-z][A-Z]/.test(b.n)) - (iniOpts(a.n).length > 1 && /\s|[a-z][A-Z]/.test(a.n)) || String(a.id).localeCompare(String(b.id))).forEach(p => {
+      const u = used[p.g] = used[p.g] || new Set(), op = iniOpts(p.n), pick = op.find(x => !u.has(x)) || op[0];
+      u.add(pick); iniM[p.id] = pick;
+    });
+  }
+  return esc(iniM[id] || iniOpts(pl(id).n)[0]);
+};
 const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const avc = id => AVC[hash(id) % AVC.length];
 const av = (id, cls = '') => `<span class="av ${cls}" style="background:${avc(id)}">${ini(id)}</span>`;
@@ -221,7 +244,7 @@ function vJoin() {
     <button class="btn" style="width:100%" data-act="join" data-p="">Rientra come ${esc(joinInfo.back)}</button></div>`;
   return `<h2>Chi sei?</h2>
     ${free.length ? `<p class="small mut" style="margin-bottom:10px">Se l'admin ti ha già messo in rosa, tocca il tuo nome: ritrovi presenze e gol.</p>
-    <div class="card"><div class="chips">${free.map(p => `<button class="chip btnlike" data-act="join" data-p="${p.id}"><span class="av" style="background:${avc(p.id)}">${esc(p.name.slice(0, 2).toUpperCase())}</span>${esc(p.name)}</button>`).join('')}</div></div>
+    <div class="card"><div class="chips">${free.map(p => `<button class="chip btnlike" data-act="join" data-p="${p.id}"><span class="av" style="background:${avc(p.id)}">${esc(iniOpts(p.name)[0])}</span>${esc(p.name)}</button>`).join('')}</div></div>
     <p class="small mut" style="margin:14px 0 8px">Non ci sei?</p>` : ''}
     <button class="btn" style="width:100%" data-act="join" data-p="">Entra come ${esc(myName())}</button>`;
 }
@@ -838,7 +861,7 @@ function vProfile() {
   const mine = G.map(g => meIn(g.id)).filter(Boolean);
   const s = mine.reduce((acc, pid) => { const x = stats(pid); for (const k in acc) acc[k] += x[k]; return acc; }, {pr:0, g:0, a:0, mvp:0, w:0, d:0, l:0});
   const myPos = pl(mine[0]).pos || 'J';
-  hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px"><span class="av lg" style="background:${avc(user.id)}">${esc(myName().slice(0, 2).toUpperCase())}</span><div><h1>${esc(myName())}</h1><p style="margin-top:4px">${esc(user.email)} · ${G.length} ${G.length === 1 ? 'gruppo' : 'gruppi'}</p></div></div></div>`);
+  hd(`<div class="hero"><div class="row" style="flex-wrap:nowrap;gap:16px"><span class="av lg" style="background:${avc(user.id)}">${(P.find(x => x.uid === user.id) ? ini(P.find(x => x.uid === user.id).id) : esc(iniOpts(myName())[0]))}</span><div><h1>${esc(myName())}</h1><p style="margin-top:4px">${esc(user.email)} · ${G.length} ${G.length === 1 ? 'gruppo' : 'gruppi'}</p></div></div></div>`);
   const last = M.filter(m => m.st === 'done' && mine.some(p => sideOf(m, p))).sort((a, b) => b.dt - a.dt).slice(0, 10);
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return `<div class="kpis" style="margin-top:18px">
@@ -1681,7 +1704,7 @@ function pitchImage(m) {
       const p = tm.p[i]; if (!p) return;
       const cx = ox + sx * S, cy = top + sy * S;
       x.beginPath(); x.arc(cx, cy, 38, 0, Math.PI * 2); x.fillStyle = tm.c; x.fill(); x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke();
-      x.textAlign = 'center'; x.fillStyle = tc; x.font = BC(800, 32); x.fillText(i === 0 ? 'P' : pl(p).n.slice(0, 2).toUpperCase(), cx, cy + 13);
+      x.textAlign = 'center'; x.fillStyle = tc; x.font = BC(800, 32); x.fillText(i === 0 ? 'P' : ini(p), cx, cy + 13);
       x.font = BA(700, 26); const nmw = fit(pl(p).n, 220), w = x.measureText(nmw).width + 20;
       x.fillStyle = '#000000a0'; x.beginPath(); x.roundRect ? x.roundRect(cx - w / 2, cy + 42, w, 34, 9) : x.rect(cx - w / 2, cy + 42, w, 34); x.fill();
       x.fillStyle = '#fff'; x.fillText(nmw, cx, cy + 68);
