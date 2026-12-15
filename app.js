@@ -312,7 +312,7 @@ function vGroup() {
     ${adm ? `<button class="btn sm ${g.ru ? 'ghost' : ''}" style="margin-top:12px" data-act="rules" data-g="${g.id}">${g.ru ? 'Modifica le regole' : 'Scrivi le regole'}</button>` : ''}</div>
     <h2>Invita gli amici</h2><div class="card"><p class="small mut" style="margin-bottom:8px">Manda questo link nel gruppo WhatsApp: chi lo apre si registra ed entra nel gruppo. Chi è "senza account" può prendersi il suo nome.</p>
       <div class="invite"><span style="flex:1">${esc(inviteUrl(g))}</span></div>
-      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Terzo Tempo: ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="share" data-g="${g.id}">Condividi link</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Entra nel gruppo "${g.n}" su Terzo Tempo 👉 ${inviteUrl(g)}`)}">WhatsApp</a></div></div>
     <h2>Impostazioni</h2><div class="row">${adm ? `<button class="btn ghost" data-act="editg" data-g="${g.id}">Modifica gruppo</button>` : ''}<button class="btn ghost" data-act="leave" data-g="${g.id}">Esci dal gruppo</button></div>
     ${donateCard()}
     <img class="brand sm" src="icons/logo.png" alt="Terzo Tempo" width="520" height="561">`;
@@ -390,26 +390,28 @@ function vPlayer(id) {
 
 /* ---------- messaggi WhatsApp pronti (l'app li scrive, tu premi invio) ---------- */
 const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','#d6223a':'🔴','#ffc61a':'🟡','#169c5a':'🟢','#7b3fe4':'🟣'};
+const numEmo = n => n <= 10 ? (n === 10 ? '🔟' : n + '\uFE0F\u20E3') : n + '.';
 const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
 function waMsgs(m) {
-  const g = grp(m.g), url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2, c = counts(m);
-  const when = `${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))} alle ${hm(m.dt)}`;
+  const url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2;
+  const when = `${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))}, ${hm(m.dt)}`;
   const today = new Date(m.dt).toDateString() === new Date().toDateString();
   const who = st => Object.keys(m.cu).filter(p => m.cu[p] === st).map(p => pl(p).n);
+  const list = a => a.map((n, i) => `${numEmo(i + 1)} ${n}`).join('\n');
   const out = [];
   if (m.st !== 'done') {
-    out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
-    const y = who('present'), w = who('pending');
-    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? (need - y.length === 1 ? '\nManca 1 giocatore.' : `\nMancano ${need - y.length} giocatori.`) : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
-    if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 Ci ${need - c.y === 1 ? 'manca *1 giocatore*' : `mancano *${need - c.y} giocatori*`} per ${when.charAt(0).toLowerCase() + when.slice(1)} a ${m.loc}. Chi viene?\n👉 ${url}`]);
+    const y = who('present'), w = who('pending'), miss = need - y.length;
+    out.push(['Convocazione', `⚽ *${when}*\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nConvocazioni aperte, rispondi qui 👉 ${url}`]);
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi, ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + list(y) : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}\n${miss > 0 ? (miss === 1 ? 'Manca 1 giocatore.' : `Mancano ${miss} giocatori.`) : 'Siamo al completo! 💪'}\n👉 ${url}`]);
+    if (miss > 0) out.push(['Cerchiamo giocatori', `🆘 ${miss === 1 ? 'Manca *1 giocatore*' : `Mancano *${miss} giocatori*`}\n📅 ${when} · ${m.loc}${y.length ? `\n✅ Ci sono (${y.length}/${need}):\n${list(y)}` : ''}\nChi viene? 👉 ${url}`]);
   }
-  if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*: ${m[t].p.map(p => pl(p).n).join(', ') || '—'}`).join('\n')}\n👉 ${url}`]);
+  if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `\n${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*\n${list(m[t].p.map(p => pl(p).n)) || '—'}`).join('\n')}\n\n👉 ${url}`]);
   if (m.st === 'done') {
     const sc = score(m), gl = {};
     m.goals.filter(q => !q.o).forEach(q => gl[q.p] = (gl[q.p] || 0) + 1);
-    const mk = Object.entries(gl).sort((a, b) => b[1] - a[1]).map(([p, n]) => pl(p).n + (n > 1 ? ' ' + n : '')).join(', ');
+    const mk = Object.entries(gl).sort((a, b) => b[1] - a[1]).map(([p, n]) => `⚽ ${pl(p).n}${n > 1 ? ' ×' + n : ''}`).join('\n');
     const mv = mvp(m);
-    out.unshift(['Risultato', `🏁 *Finale ${day(m.dt)}*\n${EMO[m.A.c] || ''} ${colName(m.A.c)} ${sc.a}–${sc.b} ${colName(m.B.c)} ${EMO[m.B.c] || ''}${mk ? `\n⚽ ${mk}` : ''}${mv ? `\n🏆 MVP: ${pl(mv).n}` : m.vd && Date.now() < m.vd ? `\n🗳️ Votate l'MVP entro ${fmtD(m.vd, {weekday:'short', day:'numeric'})} alle ${hm(m.vd)}` : ''}\n👉 ${url}`]);
+    out.unshift(['Risultato', `🏁 *${EMO[m.A.c] || ''} ${colName(m.A.c)} ${sc.a}–${sc.b} ${colName(m.B.c)} ${EMO[m.B.c] || ''}*\n${day(m.dt)}${mk ? `\n\n${mk}` : ''}${mv ? `\n\n🏆 MVP: ${pl(mv).n}` : m.vd && Date.now() < m.vd ? `\n\n🗳️ Votate l'MVP entro ${fmtD(m.vd, {weekday:'short', day:'numeric'})}, ${hm(m.vd)}` : ''}\n👉 ${url}`]);
   }
   return out;
 }
@@ -1212,7 +1214,7 @@ document.addEventListener('click', async e => {
     const p = pl(b.dataset.p); b.disabled = true;
     const {data, error} = await sb.rpc('admin_temp_password', {p_player: p.id});
     if (error || !data) { closeModal(); toast(error ? errMsg(error) : 'Non è stato possibile'); return; }
-    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, ecco la tua password provvisoria per Terzo Tempo: ${data}\nEntra da ${url} con la tua email e questa password, poi scegline una nuova.`;
+    const url = location.origin + location.pathname, txt = `Ciao ${p.n}, password provvisoria per Terzo Tempo: ${data}\nEntra con la tua email e questa password, poi scegline una nuova 👉 ${url}`;
     modal(`<h3 style="font-size:26px">Password di ${esc(p.n)}</h3><p class="small mut" style="margin-top:6px">Mandala solo a questo giocatore. Al primo accesso dovrà sceglierne una nuova.</p>
       <div class="tpw" id="tpwv">${esc(data)}</div>
       <div class="row"><a class="btn sp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Manda su WhatsApp</a><button class="btn ghost" data-act="tpwc" data-v="${esc(data)}">Copia</button></div>
