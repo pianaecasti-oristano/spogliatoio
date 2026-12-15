@@ -390,6 +390,7 @@ function vPlayer(id) {
 
 /* ---------- messaggi WhatsApp pronti (l'app li scrive, tu premi invio) ---------- */
 const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','#d6223a':'🔴','#ffc61a':'🟡','#169c5a':'🟢','#7b3fe4':'🟣'};
+const numEmo = n => n <= 10 ? (n === 10 ? '🔟' : n + '\uFE0F\u20E3') : n + '.';
 const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
 function waMsgs(m) {
   const g = grp(m.g), url = location.origin + location.pathname + '#m-' + m.id, need = m.fmt * 2, c = counts(m);
@@ -400,7 +401,7 @@ function waMsgs(m) {
   if (m.st !== 'done') {
     out.push(['Convocazione', `⚽ *Partita ${g ? 'di ' + g.n : ''}*\n📅 ${when}\n📍 ${m.loc}${hasPos(fd(m.fid)) ? `\n🗺️ ${gmaps(fd(m.fid))}` : ''}\nCalcetto a ${m.fmt}: servono ${need} giocatori.\nRispondi nell'app 👉 ${url}`]);
     const y = who('present'), w = who('pending');
-    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}): ${y.join(', ') || 'ancora nessuno'}${w.length ? `\n❓ Non hanno risposto: ${w.join(', ')}` : ''}${y.length < need ? (need - y.length === 1 ? '\nManca 1 giocatore.' : `\nMancano ${need - y.length} giocatori.`) : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
+    out.push([today ? 'Promemoria di oggi' : 'Chi c\'è finora', `⏰ *${today ? 'Oggi alle ' + hm(m.dt) : when}* · ${m.loc}\n✅ Ci sono (${y.length}/${need}):${y.length ? '\n' + y.map((n, i) => `${numEmo(i + 1)} ${n}`).join('\n') : ' ancora nessuno'}${w.length ? `\n❓ ${w.length === 1 ? '1 non ha' : w.length + ' non hanno'} ancora risposto` : ''}${y.length < need ? (need - y.length === 1 ? '\nManca 1 giocatore.' : `\nMancano ${need - y.length} giocatori.`) : '\nSiamo al completo! 💪'}\n👉 ${url}`]);
     if (c.y < need) out.push(['Cerchiamo giocatori', `🆘 Ci ${need - c.y === 1 ? 'manca *1 giocatore*' : `mancano *${need - c.y} giocatori*`} per ${when.charAt(0).toLowerCase() + when.slice(1)} a ${m.loc}. Chi viene?\n👉 ${url}`]);
   }
   if (m.A.p.length || m.B.p.length) out.push(['Squadre', `*Squadre · ${day(m.dt)}*\n${['A','B'].map(t => `${EMO[m[t].c] || '▪️'} *${colName(m[t].c)}*: ${m[t].p.map(p => pl(p).n).join(', ') || '—'}`).join('\n')}\n👉 ${url}`]);
