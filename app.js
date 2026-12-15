@@ -276,13 +276,13 @@ function vMatches() {
   let h = nAsk();
   if (nx) {
     const me = meIn(nx.g), r = nx.cu[me], c = counts(nx);
-    h += `<section class="next">
+    h += `<section class="next" data-go="#m-${nx.id}">
       <svg width="200" height="200" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#fff" stroke-width="5"/><path d="M50 30l14 10-5 17H41l-5-17z" fill="#fff"/><path d="M50 30V8M64 40l20-8M59 57l12 18M41 57L29 75M36 40l-20-8" stroke="#fff" stroke-width="4"/></svg>
       <div class="small" style="font-weight:600">${nx.cs ? '● In diretta' : esc(nx.loc)}</div>
       <div class="big">${esc(day(nx.dt))} · ${hm(nx.dt)}</div>
       <div class="small">${c.y} presenti${c.r ? `, ${c.r} ${c.r === 1 ? 'riserva' : 'riserve'}` : ''}, ${c.w} in attesa</div>
       ${me && nx.st === 'sched' ? `<div class="nxcu">${cuSeg(nx, me, true, true)}${full(nx) && r !== 'present' && r !== 'reserve' ? '<p class="small" style="margin-top:6px">Partita al completo: rispondendo Presente entri in riserva.</p>' : ''}</div>` : ''}
-      <div class="row" style="margin-top:12px"><a class="btn ghost sp" href="#m-${nx.id}">Apri</a></div></section>`;
+      <div class="row" style="margin-top:12px;justify-content:center"><a class="btn ghost" href="#m-${nx.id}">Apri</a></div></section>`;
   }
   const rest = up.filter(m => m !== nx);
   h += `<div class="row"><h2>In programma</h2>${adm ? `<button class="btn sm sp" data-act="newm" data-g="${g.id}" style="margin-top:18px">+ Nuova partita</button>` : ''}</div>
@@ -1031,6 +1031,9 @@ document.addEventListener('click', async e => {
     const ch = e.target.closest('[data-drag]'), z = e.target.closest('[data-zone]');
     if (ch) { sel = sel === ch.dataset.drag ? null : ch.dataset.drag; render(); return; }
     if (z && sel) { moveP(mt(route.slice(2)), sel, z.dataset.zone); return; }
+    // tutto il riquadro della prossima partita apre la partita (non i pulsanti di risposta)
+    const go = e.target.closest('[data-go]');
+    if (go && !e.target.closest('button, a, .seg')) location.hash = go.dataset.go;
     return;
   }
   const a = b.dataset.act;

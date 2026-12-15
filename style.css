@@ -85,6 +85,7 @@ button{cursor:pointer}
 .dot.y{background:#169c5a}.dot.r{background:#f2b705}.dot.n{background:#d6223a}
 .btn.danger{background:#d6223a;color:#fff}
 .nxcu{margin-top:14px;position:relative}
+.next[data-go]{cursor:pointer}
 .seg.rsp.big{width:100%;background:#00000038}
 .seg.rsp.big button{flex:1;min-height:44px;font-size:15px;color:#fff;background:none}
 .seg.rsp.big button{opacity:1}.seg.rsp.big button:disabled:not(.on){opacity:.5}
