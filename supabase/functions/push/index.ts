@@ -19,7 +19,7 @@ async function getCfg() {
   return (cfg = data);
 }
 const APP = 'https://pianaecasti-oristano.github.io/spogliatoio/';
-const COL: Record<string, string> = { '#ff5b14': 'Arancio', '#2456e8': 'Blu', '#f4f4f1': 'Bianco', '#1d1f24': 'Nero', '#d6223a': 'Rosso', '#ffc61a': 'Giallo', '#169c5a': 'Verde', '#7b3fe4': 'Viola' };
+const COL: Record<string, string> = { '#ff5b14': 'Arancio', '#2456e8': 'Blu', '#f4f4f1': 'Bianco', '#1d1f24': 'Nero', '#d6223a': 'Rosso', '#ffc61a': 'Giallo', '#169c5a': 'Verde', '#7b3fe4': 'Viola', '#5bc2e7': 'Celeste' };
 const cn = (c: string) => COL[c] ?? 'Squadra';
 const when = (d: string) => new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date(d));
 const hour = (d: string) => new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date(d));

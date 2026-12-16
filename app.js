@@ -4,7 +4,7 @@ const H = 36e5, DAY = 864e5;
 const CFG = window.SPOGLIATOIO_CONFIG || {};
 const COL = [
   {n:'Arancio', c:'#ff5b14'}, {n:'Blu', c:'#2456e8'}, {n:'Bianco', c:'#f4f4f1'}, {n:'Nero', c:'#1d1f24'},
-  {n:'Rosso', c:'#d6223a'}, {n:'Giallo', c:'#ffc61a'}, {n:'Verde', c:'#169c5a'}, {n:'Viola', c:'#7b3fe4'}
+  {n:'Rosso', c:'#d6223a'}, {n:'Giallo', c:'#ffc61a'}, {n:'Verde', c:'#169c5a'}, {n:'Viola', c:'#7b3fe4'}, {n:'Celeste', c:'#5bc2e7'}
 ];
 const MOD = {5:['2-2','1-2-1','3-1','2-1-1'], 7:['3-2-1','2-3-1','3-1-2','2-2-2'], 8:['3-3-1','3-2-2','2-3-2','3-1-3']};
 const POS = [['P','Portiere'],['D','Difensore'],['C','Centrocampista'],['A','Attaccante'],['J','Jolly']];
@@ -70,7 +70,7 @@ const av = (id, cls = '') => `<span class="av ${cls}" style="background:${avc(id
 const grp = id => G.find(g => g.id === id);
 const mt = id => M.find(m => m.id === id) || (/^[0-9a-f]{8}$/.test(id) ? M.find(m => m.id.startsWith(id)) : undefined);
 const colName = c => (COL.find(x => x.c === c) || {n:'Squadra'}).n;
-const light = c => ['#f4f4f1','#ffc61a'].includes(c);
+const light = c => ['#f4f4f1','#ffc61a','#5bc2e7'].includes(c);
 const tdot = c => `<span class="dot" style="background:${c}"></span>`;
 const fmtD = (t, o) => new Date(t).toLocaleDateString('it-IT', o);
 const hm = t => new Date(t).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
@@ -420,7 +420,7 @@ function vPlayer(id) {
 }
 
 /* ---------- messaggi WhatsApp pronti (l'app li scrive, tu premi invio) ---------- */
-const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','#d6223a':'🔴','#ffc61a':'🟡','#169c5a':'🟢','#7b3fe4':'🟣'};
+const EMO = {'#ff5b14':'🟠','#2456e8':'🔵','#f4f4f1':'⚪','#1d1f24':'⚫','#d6223a':'🔴','#ffc61a':'🟡','#169c5a':'🟢','#7b3fe4':'🟣','#5bc2e7':'🩵'};
 const numEmo = n => n <= 10 ? (n === 10 ? '🔟' : n + '\uFE0F\u20E3') : n + '.';
 const waUrl = t => 'https://wa.me/?text=' + encodeURIComponent(t);
 function waMsgs(m) {
