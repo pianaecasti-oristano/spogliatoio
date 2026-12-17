@@ -750,3 +750,153 @@ begin
   perform set_config('app.score_rpc', '', true);
 end $$;
 grant execute on function public.set_score(uuid, int, int, boolean), public.unlock_score(uuid) to authenticated;
+
+-- ---------- aggiornamento: esporta e importa i dati del gruppo (dicembre 2026) ----------
+-- L'admin scarica dal Profilo un backup del gruppo (file .json) e può reimportarlo nello stesso gruppo o in un altro.
+-- L'importazione aggiunge solo quello che manca e non cambia né cancella i dati che ci sono già:
+-- giocatori e campi già presenti (stesso codice o stesso nome) e partite già presenti (stesso codice o stessa data e ora) restano come sono.
+
+-- durante un'importazione non parte nessuna notifica
+create or replace function public.push_send(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare u text; k text;
+begin
+  if coalesce(current_setting('app.import', true), '') = '1' then return; end if;
+  select decrypted_secret into u from vault.decrypted_secrets where name = 'push_url';
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
+  if u is null or k is null then return; end if;
+  perform net.http_post(url := u, body := p || jsonb_build_object('by', auth.uid()),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k), timeout_milliseconds := 10000);
+exception when others then null; -- una notifica persa non deve mai bloccare l'app
+end $$;
+revoke all on function public.push_send from public, anon, authenticated;
+
+-- un elenco del file (se manca o non è un elenco, vale vuoto)
+create or replace function public.jarr(j jsonb) returns jsonb language sql immutable as $$
+  select case when jsonb_typeof(j) = 'array' then j else '[]'::jsonb end;
+$$;
+
+create or replace function public.import_group(p_group uuid, p_data jsonb) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  r jsonb; x uuid; nid uuid; uid uuid;
+  pm jsonb := '{}'; fm jsonb := '{}'; mm jsonb := '{}';  -- vecchio codice -> codice nel gruppo
+  newm uuid[] := '{}'; lockm uuid[] := '{}';
+  np int := 0; nf int := 0; nm int := 0; nc int := 0; ne int := 0; nv int := 0; sp int := 0; sm int := 0;
+  ta jsonb; tb jsonb;
+  same boolean := (p_data->'group'->>'id') = p_group::text;  -- ripristino nello stesso gruppo: gli account restano collegati
+begin
+  if not is_admin(p_group) then raise exception 'Solo l''admin del gruppo può importare i dati'; end if;
+  if coalesce(p_data->>'app', '') <> 'terzotempo' then raise exception 'Questo file non è un backup di Terzo Tempo'; end if;
+  if coalesce((p_data->>'v')::int, 0) > 1 then raise exception 'Backup fatto con una versione più nuova dell''app: aggiorna l''app e riprova'; end if;
+  perform set_config('app.import', '1', true);
+
+  -- giocatori: stesso codice o stesso nome = già presente
+  for r in select * from jsonb_array_elements(jarr(p_data->'players')) loop
+    x := nullif(r->>'id', '')::uuid;
+    if x is null or coalesce(trim(r->>'name'), '') = '' then continue; end if;
+    select id into nid from players where group_id = p_group and id = x;
+    if nid is null then
+      select id into nid from players where group_id = p_group and lower(trim(name)) = lower(trim(r->>'name')) order by active desc, created_at limit 1;
+    end if;
+    if nid is not null then sp := sp + 1;
+    else
+      nid := case when exists (select 1 from players where id = x) then gen_random_uuid() else x end;
+      uid := nullif(r->>'user_id', '')::uuid;
+      if not same then uid := null; end if;
+      if uid is not null and (not exists (select 1 from auth.users where id = uid) or exists (select 1 from players where group_id = p_group and user_id = uid)) then uid := null; end if;
+      insert into players(id, group_id, user_id, name, level, pos, skills, is_admin, is_coach, active, injured, created_at)
+      values (nid, p_group, uid, left(trim(r->>'name'), 40), coalesce((r->>'level')::int, 3), coalesce(nullif(r->>'pos', ''), 'J'),
+        case when jsonb_typeof(r->'skills') = 'object' then r->'skills' end,
+        uid is not null and coalesce((r->>'is_admin')::boolean, false), uid is not null and coalesce((r->>'is_coach')::boolean, false),
+        coalesce((r->>'active')::boolean, true), coalesce((r->>'injured')::boolean, false), coalesce((r->>'created_at')::timestamptz, now()));
+      np := np + 1;
+    end if;
+    pm := pm || jsonb_build_object(x::text, nid::text);
+  end loop;
+
+  -- campi: stesso codice o stesso nome = già presente
+  for r in select * from jsonb_array_elements(jarr(p_data->'fields')) loop
+    x := nullif(r->>'id', '')::uuid;
+    if x is null or coalesce(trim(r->>'name'), '') = '' then continue; end if;
+    select id into nid from fields where group_id = p_group and (id = x or lower(trim(name)) = lower(trim(r->>'name'))) order by (id = x) desc limit 1;
+    if nid is null then
+      nid := case when exists (select 1 from fields where id = x) then gen_random_uuid() else x end;
+      insert into fields(id, group_id, name, address, lat, lng, services, phone, notes, created_at)
+      values (nid, p_group, left(trim(r->>'name'), 60), left(coalesce(r->>'address', ''), 200), (r->>'lat')::float8, (r->>'lng')::float8,
+        coalesce(array(select jsonb_array_elements_text(jarr(r->'services'))), '{}'), left(coalesce(r->>'phone', ''), 30), left(coalesce(r->>'notes', ''), 500),
+        coalesce((r->>'created_at')::timestamptz, now()));
+      nf := nf + 1;
+    end if;
+    fm := fm || jsonb_build_object(x::text, nid::text);
+  end loop;
+
+  -- partite: stesso codice o stessa data e ora = già presente (e non si tocca)
+  for r in select * from jsonb_array_elements(jarr(p_data->'matches')) loop
+    x := nullif(r->>'id', '')::uuid;
+    if x is null or r->>'starts_at' is null then continue; end if;
+    select id into nid from matches where group_id = p_group and (id = x or starts_at = (r->>'starts_at')::timestamptz) order by (id = x) desc limit 1;
+    if nid is not null then sm := sm + 1; mm := mm || jsonb_build_object(x::text, nid::text); continue; end if;
+    nid := case when exists (select 1 from matches where id = x) then gen_random_uuid() else x end;
+    ta := case when jsonb_typeof(r->'team_a') = 'object' then r->'team_a' else '{"c":"#ff5b14","f":"1-2-1","p":[]}' end;
+    tb := case when jsonb_typeof(r->'team_b') = 'object' then r->'team_b' else '{"c":"#2456e8","f":"2-2","p":[]}' end;
+    ta := jsonb_set(ta, '{p}', coalesce((select jsonb_agg(pm->>e) from jsonb_array_elements_text(jarr(ta->'p')) e where pm ? e), '[]'));
+    tb := jsonb_set(tb, '{p}', coalesce((select jsonb_agg(pm->>e) from jsonb_array_elements_text(jarr(tb->'p')) e where pm ? e), '[]'));
+    uid := nullif(r->>'created_by', '')::uuid;
+    if not same or (uid is not null and not exists (select 1 from auth.users where id = uid)) then uid := null; end if;
+    insert into matches(id, group_id, starts_at, location, fmt, status, team_a, team_b, vote_deadline, created_at, clock_start, clock_acc, keeper_min,
+      reminded_at, field_id, created_by, captains, score_a, score_b, score_locked)
+    values (nid, p_group, (r->>'starts_at')::timestamptz, coalesce(r->>'location', ''), coalesce((r->>'fmt')::int, 5), coalesce(r->>'status', 'sched'), ta, tb,
+      (r->>'vote_deadline')::timestamptz, coalesce((r->>'created_at')::timestamptz, now()), (r->>'clock_start')::timestamptz, coalesce((r->>'clock_acc')::int, 0),
+      coalesce((r->>'keeper_min')::int, 6), (r->>'reminded_at')::timestamptz, (fm->>(r->>'field_id'))::uuid, uid,
+      coalesce(array(select (pm->>e)::uuid from jsonb_array_elements_text(jarr(r->'captains')) e where pm ? e), '{}'),
+      (r->>'score_a')::int, (r->>'score_b')::int, false);
+    -- la partita nuova convoca da sola la rosa di oggi: al suo posto vanno le convocazioni del backup
+    delete from callups where match_id = nid;
+    newm := newm || nid; nm := nm + 1;
+    if coalesce((r->>'score_locked')::boolean, false) then lockm := lockm || nid; end if;
+    mm := mm || jsonb_build_object(x::text, nid::text);
+  end loop;
+
+  -- convocazioni, tabellino e voti: solo per le partite appena aggiunte
+  for r in select * from jsonb_array_elements(jarr(p_data->'callups')) loop
+    if not (mm ? (r->>'match_id') and pm ? (r->>'player_id')) or not ((mm->>(r->>'match_id'))::uuid = any(newm)) then continue; end if;
+    insert into callups(match_id, player_id, status, responded_at)
+    values ((mm->>(r->>'match_id'))::uuid, (pm->>(r->>'player_id'))::uuid, coalesce(r->>'status', 'pending'), (r->>'responded_at')::timestamptz)
+    on conflict (match_id, player_id) do nothing;
+    if found then nc := nc + 1; end if;
+  end loop;
+  for r in select * from jsonb_array_elements(jarr(p_data->'events')) loop
+    if not (mm ? (r->>'match_id') and pm ? (r->>'player_id')) or not ((mm->>(r->>'match_id'))::uuid = any(newm)) then continue; end if;
+    x := nullif(r->>'id', '')::uuid;
+    insert into events(id, match_id, kind, player_id, assist_id, card, minute, own, created_at)
+    values (case when x is null or exists (select 1 from events where id = x) then gen_random_uuid() else x end,
+      (mm->>(r->>'match_id'))::uuid, r->>'kind', (pm->>(r->>'player_id'))::uuid, (pm->>(r->>'assist_id'))::uuid, nullif(r->>'card', ''),
+      coalesce((r->>'minute')::int, 1), coalesce((r->>'own')::boolean, false), coalesce((r->>'created_at')::timestamptz, now()));
+    ne := ne + 1;
+  end loop;
+  for r in select * from jsonb_array_elements(jarr(p_data->'votes')) loop
+    if not (mm ? (r->>'match_id') and pm ? (r->>'voter_id') and pm ? (r->>'player_id')) or not ((mm->>(r->>'match_id'))::uuid = any(newm)) then continue; end if;
+    insert into votes(match_id, voter_id, player_id, created_at)
+    values ((mm->>(r->>'match_id'))::uuid, (pm->>(r->>'voter_id'))::uuid, (pm->>(r->>'player_id'))::uuid, coalesce((r->>'created_at')::timestamptz, now()))
+    on conflict do nothing;
+    if found then nv := nv + 1; end if;
+  end loop;
+
+  -- alle partite ancora da giocare è convocato anche chi nel backup non c'era
+  insert into callups(match_id, player_id)
+  select m.id, p.id from matches m join players p on p.group_id = m.group_id and p.active
+  where m.id = any(newm) and m.status = 'sched'
+  on conflict do nothing;
+
+  -- i risultati confermati nel backup tornano bloccati
+  if array_length(lockm, 1) > 0 then
+    perform set_config('app.score_rpc', '1', true);
+    update matches set score_locked = true where id = any(lockm);
+    perform set_config('app.score_rpc', '', true);
+  end if;
+  perform set_config('app.import', '', true);
+  return json_build_object('players', np, 'fields', nf, 'matches', nm, 'callups', nc, 'events', ne, 'votes', nv, 'same_players', sp, 'same_matches', sm);
+end $$;
+revoke all on function public.import_group(uuid, jsonb) from public, anon;
+grant execute on function public.import_group(uuid, jsonb) to authenticated;

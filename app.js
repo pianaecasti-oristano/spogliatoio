@@ -898,12 +898,109 @@ function vProfile() {
     ${mine.length ? `<h2>Il tuo ruolo preferito</h2><div class="card"><div class="lvsel pos" role="group" aria-label="Ruolo preferito">${POS.map(([k, n]) => `<button type="button" class="${k === myPos ? 'on' : ''}" data-act="mypos" data-v="${k}">${n}</button>`).join('')}</div>
       <p class="small mut" style="margin-top:8px">Serve all'admin per fare le squadre: con due portieri presenti, il bilanciamento ne mette uno per parte.</p></div>` : ''}
     ${vNotif()}
+    ${vData()}
     <h2>Account</h2><div class="card"><form id="namef" class="row" style="flex-wrap:nowrap"><input id="mn" value="${esc(myName())}" maxlength="40" aria-label="Il tuo nome" required><button class="btn">Salva nome</button></form>
     <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
       <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
     <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>
     ${donateCard()}`;
+}
+
+/* ---------- esporta e importa i dati (solo admin) ---------- */
+let dgSel = null, imp = null, expF = null;
+const admGroups = () => G.filter(g => isAdm(g.id));
+const dataG = () => { const a = admGroups(); return a.find(g => g.id === dgSel) || a.find(g => g.id === curG()?.id) || a[0] || null; };
+function vData() {
+  const a = admGroups(), g = dataG();
+  if (!g) return '';
+  return `<h2>Dati del gruppo</h2><div class="card"><p class="small mut" style="margin-bottom:10px">Solo per l'admin. Scarica una copia dei dati del gruppo (giocatori, campi, partite, convocazioni, tabellino e voti MVP) o ricaricala da un backup.</p>
+    ${a.length > 1 ? `<label for="dg">Gruppo</label><select id="dg" style="margin-bottom:10px">${a.map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${esc(x.n)}</option>`).join('')}</select>` : `<p class="small" style="margin-bottom:10px">Gruppo: <b>${esc(g.n)}</b></p>`}
+    <div class="row"><button class="btn sm" data-act="exp">Esporta</button><button class="btn sm ghost" data-act="imp">Importa</button></div>
+    <input type="file" id="impf" accept=".json,application/json" hidden></div>`;
+}
+// legge tutte le righe, anche oltre le 1000 che Supabase dà in una volta
+async function rows(mk) {
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    const {data, error} = await mk().range(i, i + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+async function backupOf(gid) {
+  const [gr, players, fields, matches, cu, ev, vo] = await Promise.all([
+    rows(() => sb.from('groups').select('*').eq('id', gid)),
+    rows(() => sb.from('players').select('*').eq('group_id', gid).order('created_at').order('id')),
+    rows(() => sb.from('fields').select('*').eq('group_id', gid).order('created_at').order('id')),
+    rows(() => sb.from('matches').select('*').eq('group_id', gid).order('starts_at').order('id')),
+    rows(() => sb.from('callups').select('*').order('match_id').order('player_id')),
+    rows(() => sb.from('events').select('*').order('id')),
+    rows(() => sb.from('votes').select('*').order('match_id').order('voter_id'))]);
+  const ids = new Set(matches.map(m => m.id)), inG = x => ids.has(x.match_id);
+  const {invite_code, ...group} = gr[0] || {id: gid};
+  return {app: 'terzotempo', v: 1, at: new Date().toISOString(), group, players, fields, matches,
+    callups: cu.filter(inG), events: ev.filter(inG), votes: vo.filter(inG)};
+}
+const fileSlug = g => (g.n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'gruppo');
+const csv = rs => '\uFEFF' + rs.map(r => r.map(v => { v = String(v ?? ''); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';')).join('\r\n');
+function playersCsv(g) {
+  const ids = P.filter(p => p.g === g.id).sort((a, b) => b.act - a.act || a.n.localeCompare(b.n));
+  return csv([['Nome', 'Ruolo', 'Admin o mister', 'In rosa', 'Account', 'Presenze', 'Gol', 'Assist', 'MVP', 'Vittorie', 'Pareggi', 'Sconfitte', '% vittorie'],
+    ...ids.map(p => { const s = stats(p.id, g.id); return [p.n, posName(p.pos), p.adm ? 'admin' : p.mis ? 'mister' : '', p.act ? 'sì' : 'no', p.uid ? 'sì' : 'no', s.pr, s.g, s.a, s.mvp, s.w, s.d, s.l, pct(s)]; })]);
+}
+function matchesCsv(g) {
+  const ms = M.filter(m => m.g === g.id).sort((a, b) => a.dt - b.dt);
+  const names = ids => ids.map(id => pl(id).n).join(', ');
+  return csv([['Data', 'Ora', 'Campo', 'Formato', 'Stato', 'Squadra A', 'Giocatori A', 'Squadra B', 'Giocatori B', 'Gol A', 'Gol B', 'Marcatori', 'MVP'],
+    ...ms.map(m => { const done = m.st === 'done', sc = score(m), w = mvp(m);
+      return [ymd(m.dt), hm(m.dt), fd(m.fid)?.n || m.loc, `${m.fmt} contro ${m.fmt}`, done ? 'giocata' : 'in programma', colName(m.A.c), names(m.A.p), colName(m.B.c), names(m.B.p),
+        done ? sc.a : '', done ? sc.b : '', m.goals.map(q => `${pl(q.p).n}${q.o ? ' (autogol)' : ''} ${q.m}'`).join(', '), w ? pl(w).n : '']; })]);
+}
+async function expMake(kind) {
+  const g = dataG(); if (!g) return;
+  const day = ymd(Date.now()), base = `terzotempo-${fileSlug(g)}`;
+  let name, text, type;
+  try {
+    if (kind === 'json') { name = `${base}-backup-${day}.json`; text = JSON.stringify(await backupOf(g.id), null, 1); type = 'application/json'; }
+    else if (kind === 'gio') { name = `${base}-giocatori-${day}.csv`; text = playersCsv(g); type = 'text/csv'; }
+    else { name = `${base}-partite-${day}.csv`; text = matchesCsv(g); type = 'text/csv'; }
+  } catch (e) { toast(errMsg(e)); return; }
+  const file = new File([text], name, {type});
+  if (expF) URL.revokeObjectURL(expF.url);
+  expF = {file, url: URL.createObjectURL(file)};
+  const canSh = !!navigator.canShare?.({files: [file]});
+  modal(`<h3 style="font-size:26px">File pronto</h3><p class="small" style="margin:6px 0 4px"><b>${esc(name)}</b></p>
+    <p class="small mut">${kind === 'json' ? 'Tienilo da parte (per esempio su Drive o mandalo a te stesso su WhatsApp): con <b>Importa</b> rimetti i dati nel gruppo.' : 'Si apre con Excel, Fogli Google o Numbers.'}</p>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ${canSh ? 'ghost' : 'sp'}" href="${expF.url}" download="${esc(name)}">Scarica</a>${canSh ? '<button class="btn sp" data-act="expsh">Condividi</button>' : ''}</div>`);
+}
+function impRead(f) {
+  const g = dataG(); if (!f || !g) return;
+  if (f.size > 20e6) { toast('File troppo grande'); return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    let d = null;
+    try { d = JSON.parse(rd.result); } catch {}
+    if (!d || d.app !== 'terzotempo' || !Array.isArray(d.players)) { toast('Questo file non è un backup di Terzo Tempo'); return; }
+    const arr = k => Array.isArray(d[k]) ? d[k] : [];
+    const low = s => String(s || '').trim().toLowerCase();
+    const myP = P.filter(p => p.g === g.id), myF = F.filter(x => x.g === g.id), myM = M.filter(m => m.g === g.id);
+    const nP = arr('players').filter(p => !myP.some(x => x.id === p.id || low(x.n) === low(p.name))).length;
+    const nF = arr('fields').filter(f => !myF.some(x => x.id === f.id || low(x.n) === low(f.name))).length;
+    const nM = arr('matches').filter(m => !myM.some(x => x.id === m.id || x.dt === Date.parse(m.starts_at))).length;
+    const same = d.group?.id === g.id;
+    imp = {g: g.id, d};
+    const when = d.at ? fmtD(d.at, {day: 'numeric', month: 'long', year: 'numeric'}) : '';
+    modal(`<h3 style="font-size:26px">Importa nel gruppo</h3>
+      <p class="small" style="margin:6px 0 10px">Backup ${d.group?.name ? `di <b>${esc(d.group.name)}</b>` : ''}${when ? ` del ${when}` : ''}: ${arr('players').length} giocatori, ${arr('matches').length} partite, ${arr('fields').length} campi.</p>
+      <div class="card" style="margin-bottom:10px"><p class="small">In <b>${esc(g.n)}</b> verranno aggiunti:</p>
+        <p style="margin-top:6px"><b>${nP}</b> ${nP === 1 ? 'giocatore' : 'giocatori'} · <b>${nM}</b> ${nM === 1 ? 'partita' : 'partite'} · <b>${nF}</b> ${nF === 1 ? 'campo' : 'campi'}</p></div>
+      <p class="small mut">Si aggiunge solo quello che manca: niente di quello che c'è già nel gruppo viene cambiato o cancellato. Giocatori e campi con lo stesso nome e partite con la stessa data e ora restano come sono. Nessuna notifica parte.${same ? '' : ' Il backup viene da un altro gruppo: i giocatori nuovi entrano senza account e possono prendersi il loro nome dal link d\'invito.'}</p>
+      <div class="row" style="margin-top:16px"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" data-act="impok" ${nP + nM + nF ? '' : 'disabled'}>${nP + nM + nF ? 'Importa' : 'Niente da aggiungere'}</button></div>`);
+  };
+  rd.onerror = () => toast('Non riesco a leggere il file');
+  rd.readAsText(f);
 }
 
 /* ---------- render ---------- */
@@ -1245,6 +1342,23 @@ document.addEventListener('click', async e => {
     else { try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { toast('Copia il link qui sopra'); } }
   }
   else if (a === 'install') { installEvt?.prompt(); installEvt = null; }
+  else if (a === 'exp') modal(`<h3 style="font-size:26px">Esporta i dati</h3><p class="small mut" style="margin:6px 0 14px">${esc(dataG()?.n || '')}</p>
+      <div class="stack"><button class="btn" style="width:100%" data-act="expgo" data-k="json">Backup completo (.json)</button><p class="small mut" style="margin:-4px 0 6px">Tutti i dati del gruppo: si può reimportare con Importa.</p>
+      <button class="btn ghost" style="width:100%" data-act="expgo" data-k="gio">Giocatori e statistiche (.csv)</button><button class="btn ghost" style="width:100%" data-act="expgo" data-k="par">Elenco partite (.csv)</button>
+      <p class="small mut" style="margin-top:-4px">I file .csv si aprono con Excel o Fogli Google, ma non si reimportano.</p></div>
+      <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
+  else if (a === 'expgo') { b.disabled = true; b.textContent = 'Preparo il file…'; await expMake(b.dataset.k); }
+  else if (a === 'expsh') { try { await navigator.share({files: [expF.file]}); } catch {} }
+  else if (a === 'imp') { const i = document.getElementById('impf'); i.value = ''; i.click(); }
+  else if (a === 'impok') {
+    if (!imp) return;
+    b.disabled = true; b.textContent = 'Importo…';
+    const {data, error} = await sb.rpc('import_group', {p_group: imp.g, p_data: imp.d});
+    imp = null; closeModal();
+    if (error) { toast(errMsg(error)); return; }
+    await reload();
+    toast(`Importati: ${data.players} giocatori, ${data.matches} partite, ${data.fields} campi`);
+  }
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
@@ -1520,6 +1634,8 @@ document.addEventListener('change', e => {
   if (t.id === 'km') { const m = mt(t.dataset.m); m.km = +t.value; delete kst[m.id]; t.blur(); render(); db(sb.from('matches').update({keeper_min: m.km}).eq('id', m.id), m.km ? `Cambio portiere ogni ${m.km} minuti` : 'Avviso cambio portiere spento'); }
   else if (t.id === 'mod') { const m = mt(t.dataset.m); m[ft].f = t.value; t.blur(); render(); saveTeams(m); }
   else if (t.id === 'hg') { hf.g = t.value; t.blur(); render(); }
+  else if (t.id === 'dg') { dgSel = t.value; t.blur(); render(); }
+  else if (t.id === 'impf') { impRead(t.files?.[0]); }
 });
 document.addEventListener('input', e => {
   if (e.target.id?.startsWith('sk-')) {

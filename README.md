@@ -48,6 +48,7 @@ L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della w
 - Chi ha già l'app può incollare il link d'invito (o solo il codice) nel campo "Hai un link d'invito?" in Partite o nel Profilo.
 - In ogni partita "Avvisa su WhatsApp" prepara i messaggi già scritti (convocazione, chi c'è, cerchiamo giocatori, squadre, risultato).
 - Ognuno attiva le notifiche dal proprio telefono (avviso in cima a Partite o Profilo > Notifiche) e sceglie quali ricevere. Su iPhone servono l'app sulla schermata Home e iOS 16.4 o successivo.
+- Dati del gruppo (solo admin, nel Profilo): **Esporta** scarica un backup completo del gruppo in un file `.json` (giocatori, campi, partite, convocazioni, tabellino, voti MVP) oppure due tabelle `.csv` per Excel o Fogli Google (giocatori con statistiche, elenco partite). **Importa** ricarica un backup `.json` nel gruppo scelto: aggiunge solo quello che manca (giocatori e campi con lo stesso nome e partite con la stessa data e ora restano come sono), non cambia né cancella nulla e non fa partire notifiche. Nello stesso gruppo i giocatori ritrovano il loro account; in un altro gruppo entrano senza account e si prendono il nome dal link d'invito.
 - Password dimenticata: l'admin crea una password provvisoria dalla scheda del giocatore e gliela manda su WhatsApp; al primo accesso l'app ne fa scegliere una nuova.
 - Guida per i giocatori: documento "Terzo Tempo: guida per i giocatori" (anche in PDF).
 
@@ -56,4 +57,5 @@ L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della w
 - Il progetto Supabase gratuito va in pausa dopo 7 giorni senza nessun uso: basta riattivarlo dal pannello.
 - Il comando vocale della diretta funziona con Chrome su Android; su iPhone può non esserci.
 - Le mappe e la ricerca degli indirizzi usano servizi gratuiti di OpenStreetMap (Nominatim, Photon): senza rete la mappa non compare.
+- I file `.csv` servono solo da leggere: si reimporta soltanto il backup `.json`.
 - A ogni aggiornamento dei file cambia `VERSION` in `sw.js`: i telefoni scaricano la versione nuova e l'app si ricarica da sola alla riapertura.
