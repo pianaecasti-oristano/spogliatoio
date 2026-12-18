@@ -1947,11 +1947,11 @@ function pdfFile(page, title) {
   return new Blob([Uint8Array.from(s, ch => ch.charCodeAt(0))], {type: 'application/pdf'});
 }
 const sheetBtn = m => `<button class="btn ghost" style="margin-top:12px;width:100%" data-act="sheet" data-m="${m.id}">🖨️ Foglio partita da stampare (PDF)</button>`;
-// numeri del foglio: la prima squadra parte da 1, la seconda da 11 (da 21 se la prima ha più di 10 righe)
+// sigle del foglio: la prima squadra ha i numeri (1, 2, 3...), la seconda le lettere (A, B, C...)
+const sheetKey = (t, i) => t === 'A' ? String(i + 1) : String.fromCharCode(65 + i % 26);
 const sheetNums = m => {
-  const ra = Math.max(m.A.p.length + 2, m.fmt + 2), rb = Math.max(m.B.p.length + 2, m.fmt + 2), b0 = ra <= 10 ? 11 : 21, n = {};
-  m.A.p.forEach((p, i) => n[p] = i + 1); m.B.p.forEach((p, i) => n[p] = b0 + i);
-  return {n, ra, rb, b0};
+  const n = {}; ['A','B'].forEach(t => m[t].p.forEach((p, i) => n[p] = sheetKey(t, i)));
+  return {n, ra: m.A.p.length || m.fmt, rb: m.B.p.length || m.fmt};
 };
 // A4 orizzontale: per ogni squadra l'elenco numerato dei giocatori e, accanto, i gol uno per riga (numero di chi segna + numero di chi fa l'assist)
 function sheetPdf(m) {
@@ -1979,39 +1979,39 @@ function sheetPdf(m) {
     pg.text(colName(c).toUpperCase(), right ? x + 18 : x - 18, sy + 28.5, {size: 13, bold: true, align: right ? 'left' : 'right', max: 140});
   });
   // due colonne, una per squadra
-  const top = 110, foot = PDFH - 34, cw = (R - L - 22) / 2, rh = 19, HDR = 22;
+  const top = 110, foot = PDFH - 34, cw = (R - L - 22) / 2, HDR = 22, NG = 15;
+  const rh = Math.floor((foot - 8 - (top + HDR + 18)) / NG * 10) / 10;
   ['A','B'].forEach((t, ti) => {
-    const x0 = L + ti * (cw + 22), c = m[t].c, rows = t === 'A' ? S.ra : S.rb, n0 = t === 'A' ? 1 : S.b0;
+    const x0 = L + ti * (cw + 22), c = m[t].c, rows = t === 'A' ? S.ra : S.rb;
     pg.rect(x0, top, cw, HDR, {fill: INK});
     pg.rect(x0 + 8, top + 5, 12, 12, {fill: c, stroke: '#ffffff', lw: 0.6});
     pg.text(colName(c).toUpperCase(), x0 + 26, top + 15.5, {size: 11, bold: true, color: '#ffffff'});
     // elenco giocatori con il numero da usare nel foglio
-    const rw = 150, y0 = top + HDR + 4;
-    pg.text('N.', x0 + 4, y0 + 10, {size: 7, bold: true, color: MUT});
+    const rw = 138, y0 = top + HDR + 4;
+    pg.text(t === 'A' ? 'N.' : 'LET.', x0 + 2, y0 + 10, {size: 7, bold: true, color: MUT});
     pg.text('GIOCATORE', x0 + 28, y0 + 10, {size: 7, bold: true, color: MUT});
     for (let i = 0; i < rows; i++) {
       const p = m[t].p[i], by = y0 + 14 + i * rh;
-      pg.rect(x0, by + 2, 22, rh - 4, {fill: i % 2 ? '#e5e7eb' : '#f3f4f6'});
-      pg.text(String(n0 + i), x0 + 11, by + rh / 2 + 3.5, {size: 10, bold: true, align: 'center'});
-      if (p) pg.text(pl(p).n + (m.caps.includes(p) ? ' (C)' : ''), x0 + 28, by + rh / 2 + 3.5, {size: 10, max: rw - 30});
-      pg.line(x0 + 28, by + rh - 2, x0 + rw, by + rh - 2, LINE, 0.5, p ? null : '1 2');
+      pg.rect(x0, by + 3, 22, rh - 6, {fill: '#e5e7eb'});
+      pg.text(sheetKey(t, i), x0 + 11, by + rh / 2 + 4.5, {size: 13, bold: true, align: 'center'});
+      if (p) pg.text(pl(p).n + (m.caps.includes(p) ? ' (C)' : ''), x0 + 28, by + rh / 2 + 4, {size: 11, max: rw - 30});
+      pg.line(x0 + 28, by + rh - 3, x0 + rw, by + rh - 3, LINE, 0.5, p ? null : '1 2');
     }
     // gol uno per riga: numero di chi segna, numero di chi fa l'assist, AG se è autogol
-    const gx = x0 + rw + 14, gw = x0 + cw - gx, w1 = 18, wa = 26, wb = (gw - w1 - wa) / 2;
-    const cols = [[gx, w1, '#'], [gx + w1, wb, 'GOL (n.)'], [gx + w1 + wb, wb, 'ASSIST (n.)'], [gx + w1 + 2 * wb, wa, 'AG']];
+    const gx = x0 + rw + 12, gw = x0 + cw - gx, w1 = 18, wa = 30, wb = (gw - w1 - wa) / 2, u = t === 'A' ? 'numero' : 'lettera';
+    const cols = [[gx, w1, '#'], [gx + w1, wb, `GOL (${u})`], [gx + w1 + wb, wb, `ASSIST (${u})`], [gx + w1 + 2 * wb, wa, 'AG']];
     cols.forEach(([x, w, l]) => pg.text(l, x + w / 2, y0 + 10, {size: 7, bold: true, color: MUT, align: 'center'}));
-    const nG = Math.floor((foot - 8 - (y0 + 14)) / rh);
-    for (let i = 0; i < nG; i++) {
+    for (let i = 0; i < NG; i++) {
       const by = y0 + 14 + i * rh;
       if (i % 2) pg.rect(gx, by, gw, rh, {fill: '#f5f6f8'});
-      pg.text(String(i + 1), gx + w1 / 2, by + rh / 2 + 3, {size: 7.5, color: MUT, align: 'center'});
-      pg.rect(gx + w1 + 4, by + 2.5, wb - 8, rh - 5, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
-      pg.rect(gx + w1 + wb + 4, by + 2.5, wb - 8, rh - 5, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
-      pg.rect(gx + w1 + 2 * wb + (wa - 11) / 2, by + (rh - 11) / 2, 11, 11, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
+      pg.text(String(i + 1), gx + w1 / 2, by + rh / 2 + 3, {size: 8, color: MUT, align: 'center'});
+      pg.rect(gx + w1 + 3, by + 3, wb - 6, rh - 6, {fill: '#ffffff', stroke: '#4b5563', lw: 0.7});
+      pg.rect(gx + w1 + wb + 3, by + 3, wb - 6, rh - 6, {fill: '#ffffff', stroke: '#4b5563', lw: 0.7});
+      pg.rect(gx + w1 + 2 * wb + (wa - 15) / 2, by + (rh - 15) / 2, 15, 15, {fill: '#ffffff', stroke: '#4b5563', lw: 0.7});
     }
     if (!has) pg.text('Squadre da fare: nomi a penna.', x0, y0 + 14 + rows * rh + 14, {size: 7.5, color: MUT, max: rw + 6});
   });
-  pg.text("Per ogni gol scrivi il numero di chi segna e, se c'è, di chi fa l'assist. Autogol: nella colonna della squadra che prende il punto scrivi il numero di chi l'ha fatto e fai una X in AG.", L, foot + 10, {size: 7.5, color: MUT, max: R - L});
+  pg.text(`Per ogni gol scrivi il numero (${colName(m.A.c)}) o la lettera (${colName(m.B.c)}) di chi segna e, se c'è, di chi fa l'assist. Autogol: nella colonna della squadra che prende il punto scrivi chi l'ha fatto e fai una X in AG.`, L, foot + 10, {size: 7.5, color: MUT, max: R - L});
   pg.text("Finita la partita l'admin riporta tutto nell'app: Tabellino > Riporta dal foglio partita.", L, foot + 21, {size: 7.5, color: MUT, max: R - L});
   return pdfFile(pg, `Foglio partita ${g?.n || ''} ${ymd(m.dt)}`);
 }
@@ -2023,7 +2023,7 @@ function sheetMake(m) {
   expF = {file, url: URL.createObjectURL(file)};
   const canSh = !!navigator.canShare?.({files: [file]}), has = m.A.p.length + m.B.p.length > 0;
   modal(`<h3 style="font-size:26px">Foglio partita pronto</h3><p class="small" style="margin:6px 0 4px"><b>${esc(file.name)}</b></p>
-    <p class="small mut">Un foglio A4 in orizzontale: per ogni squadra ${has ? 'i giocatori con un numero' : 'i numeri dei giocatori (le squadre non sono ancora fatte: i nomi si scrivono a penna)'} e l'elenco dei gol, dove per ogni gol si scrive il numero di chi segna e di chi fa l'assist. Stampalo e portalo al campo: a fine partita l'admin lo riporta nel Tabellino con <b>Riporta dal foglio partita</b>.</p>
+    <p class="small mut">Un foglio A4 in orizzontale: per ogni squadra ${has ? 'i giocatori con un numero (una squadra) o una lettera (l\'altra)' : 'numeri e lettere dei giocatori (le squadre non sono ancora fatte: i nomi si scrivono a penna)'} e 15 righe per i gol, dove si scrive chi segna e chi fa l'assist. Stampalo e portalo al campo: a fine partita l'admin lo riporta nel Tabellino con <b>Riporta dal foglio partita</b>.</p>
     <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ${canSh ? 'ghost' : 'sp'}" href="${expF.url}" download="${esc(file.name)}">Scarica</a>${canSh ? '<button class="btn sp" data-act="expsh">Condividi</button>' : ''}</div>`);
 }
 // dal foglio al tabellino: un gol per riga, come sul foglio (scegliere un avversario come marcatore = autogol)
@@ -2037,7 +2037,7 @@ function sheetEntry(m) {
   const team = t => `<div class="feh">${tdot(m[t].c)}<b>Gol ${colName(m[t].c)}</b></div><div id="fe-${t}">${feRow(m, t)}</div>
     <button type="button" class="btn ghost sm" style="margin-top:6px" data-act="feadd" data-m="${m.id}" data-t="${t}">+ Gol ${colName(m[t].c)}</button>`;
   modal(`<h3 style="font-size:26px">Riporta dal foglio partita</h3>
-    <p class="small mut" style="margin:6px 0 4px">Copia i gol dal foglio, una riga per gol: chi segna e chi fa l'assist (il numero è quello del foglio). Per un autogol scegli il giocatore sotto "Autogol di". Le righe lasciate vuote non contano.${m.goals.length ? ` Nel tabellino ci sono già ${m.goals.length} gol: questi si aggiungono.` : ''}</p>
+    <p class="small mut" style="margin:6px 0 4px">Copia i gol dal foglio, una riga per gol: chi segna e chi fa l'assist (con il numero o la lettera del foglio). Per un autogol scegli il giocatore sotto "Autogol di". Le righe lasciate vuote non contano.${m.goals.length ? ` Nel tabellino ci sono già ${m.goals.length} gol: questi si aggiungono.` : ''}</p>
     ${team('A')}${team('B')}
     <p class="err" id="feerr" style="margin-top:10px"></p>
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" data-act="fesave" data-m="${m.id}">Salva nel tabellino</button></div>`);
