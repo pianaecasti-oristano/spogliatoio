@@ -326,3 +326,6 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .feh{display:flex;align-items:center;gap:6px;margin-top:14px;padding-bottom:4px;border-bottom:1px solid var(--line);font-size:15px}
 .fer{display:grid;grid-template-columns:1fr 1fr 34px;gap:6px;align-items:center;margin-top:6px}
 .fer select{min-width:0;padding-inline:8px}
+/* Convocati: riepilogo "Chi c'è" fisso in alto, scorre solo la lista */
+.cusum{position:sticky;top:0;z-index:5;background:var(--bg);padding:env(safe-area-inset-top,0px) 0 2px;margin-top:-2px}
+.cusum h2{margin-top:0;padding-top:24px}
