@@ -322,3 +322,11 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .tabs.ul{gap:2px;margin:12px -16px 0;padding:0 10px;border-bottom:1px solid #ffffff1f;scroll-snap-type:x proximity}
 .tabs.ul button{min-height:44px;padding:0 12px;border-radius:0;background:none;color:#ffffffa6;font-weight:700;font-size:15px;border-bottom:3px solid transparent;scroll-snap-align:center}
 .tabs.ul button.on{background:none;color:#fff;border-bottom-color:var(--acc,#ff5b14)}
+/* riporta dal foglio partita */
+.fet{display:grid;gap:2px}
+.feh,.fe{display:grid;grid-template-columns:1fr 54px 54px 54px;gap:6px;align-items:center}
+.feh{margin-top:12px;padding-bottom:4px;border-bottom:1px solid var(--line);font-size:13px}
+.feh b{display:flex;align-items:center;gap:6px}
+.feh span{text-align:center;color:var(--mut);font-size:12px;font-weight:600}
+.fe .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.fe input{padding:6px 4px;text-align:center;min-height:38px}
