@@ -1353,6 +1353,8 @@ document.addEventListener('click', async e => {
   else if (a === 'expgo') { b.disabled = true; b.textContent = 'Preparo il file…'; await expMake(b.dataset.k); }
   else if (a === 'sheet') sheetMake(m);
   else if (a === 'fogl') sheetEntry(m);
+  else if (a === 'feadd') document.getElementById('fe-' + b.dataset.t)?.insertAdjacentHTML('beforeend', feRow(m, b.dataset.t));
+  else if (a === 'fedel') b.closest('.fer')?.remove();
   else if (a === 'fesave') { b.disabled = true; await sheetSave(m); b.disabled = false; }
   else if (a === 'expsh') { try { await navigator.share({files: [expF.file]}); } catch {} }
   else if (a === 'imp') { const i = document.getElementById('impf'); i.value = ''; i.click(); }
@@ -1902,7 +1904,7 @@ function listen(m) {
 
 /* ---------- immagine del risultato ---------- */
 /* ---------- foglio partita da stampare: PDF A4 fatto a mano (niente librerie), da compilare a penna al campo ---------- */
-const PDFW = 595.28, PDFH = 841.89;
+const PDFW = 841.89, PDFH = 595.28; // A4 orizzontale
 // testo nei caratteri che i font standard del PDF sanno scrivere (WinAnsi): via emoji e simboli strani
 const pdfClean = t => String(t ?? '').normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\x20-\x7e\xa0-\xff]/g, '').replace(/\s+/g, ' ').trim();
 const pdfEsc = t => t.replace(/[\\()]/g, '\\$&');
@@ -1945,75 +1947,72 @@ function pdfFile(page, title) {
   return new Blob([Uint8Array.from(s, ch => ch.charCodeAt(0))], {type: 'application/pdf'});
 }
 const sheetBtn = m => `<button class="btn ghost" style="margin-top:12px;width:100%" data-act="sheet" data-m="${m.id}">🖨️ Foglio partita da stampare (PDF)</button>`;
-const byName = ids => ids.slice().sort((a, b) => pl(a).n.localeCompare(pl(b).n));
+// numeri del foglio: la prima squadra parte da 1, la seconda da 11 (da 21 se la prima ha più di 10 righe)
+const sheetNums = m => {
+  const ra = Math.max(m.A.p.length + 2, m.fmt + 2), rb = Math.max(m.B.p.length + 2, m.fmt + 2), b0 = ra <= 10 ? 11 : 21, n = {};
+  m.A.p.forEach((p, i) => n[p] = i + 1); m.B.p.forEach((p, i) => n[p] = b0 + i);
+  return {n, ra, rb, b0};
+};
+// A4 orizzontale: per ogni squadra l'elenco numerato dei giocatori e, accanto, i gol uno per riga (numero di chi segna + numero di chi fa l'assist)
 function sheetPdf(m) {
-  const pg = pdfPage(), g = grp(m.g), L = 36, R = PDFW - 36, INK = '#14161b', MUT = '#6b7280', LINE = '#c9ccd3';
-  const has = m.A.p.length + m.B.p.length > 0;
-  const blocks = has ? ['A','B'].map(t => ({c: m[t].c, n: colName(m[t].c), p: m[t].p, rows: Math.max(m[t].p.length + 2, m.fmt + 2)}))
-    : [(ps => ({c: null, n: 'Giocatori', p: ps, rows: Math.max(ps.length + 4, m.fmt * 2 + 2), pick: true}))(byName(Object.keys(m.cu).filter(p => m.cu[p] === 'present')))];
+  const pg = pdfPage(), g = grp(m.g), L = 28, R = PDFW - 28, INK = '#14161b', MUT = '#6b7280', LINE = '#c9ccd3';
+  const has = m.A.p.length + m.B.p.length > 0, S = sheetNums(m);
   // intestazione
-  pg.rect(0, 0, PDFW, 66, {fill: INK});
-  pg.rect(0, 0, PDFW, 5, {fill: '#ff5b14'});
-  pg.text('TERZO TEMPO', L, 30, {size: 11, bold: true, color: '#ff5b14'});
-  pg.text('FOGLIO PARTITA', L, 54, {size: 22, bold: true, color: '#ffffff'});
+  pg.rect(0, 0, PDFW, 50, {fill: INK});
+  pg.rect(0, 0, PDFW, 4, {fill: '#ff5b14'});
+  pg.text('TERZO TEMPO', L, 21, {size: 9, bold: true, color: '#ff5b14'});
+  pg.text('FOGLIO PARTITA', L, 41, {size: 18, bold: true, color: '#ffffff'});
   const when = fmtD(m.dt, {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
-  pg.text(g?.n || 'Calcetto', R, 30, {size: 13, bold: true, color: '#ffffff', align: 'right', max: 300});
-  pg.text(`${when.charAt(0).toUpperCase() + when.slice(1)} · ore ${hm(m.dt)}`, R, 50, {size: 10, color: '#c9ccd3', align: 'right', max: 320});
-  pg.text(`Campo: ${fd(m.fid)?.n || m.loc || '-'}`, L, 88, {size: 10, max: 300});
-  pg.text(`Calcetto a ${m.fmt}`, R, 88, {size: 10, align: 'right'});
-  // risultato finale: due caselle grandi
-  const sy = 104, bw = 50, bh = 42, cx = PDFW / 2;
-  pg.rect(L, sy - 6, R - L, bh + 24, {fill: '#f3f4f6'});
-  pg.text('RISULTATO FINALE', cx, sy + 6, {size: 8, bold: true, color: MUT, align: 'center'});
-  pg.rect(cx - 14 - bw, sy + 12, bw, bh, {fill: '#ffffff', stroke: INK, lw: 1.2});
-  pg.rect(cx + 14, sy + 12, bw, bh, {fill: '#ffffff', stroke: INK, lw: 1.2});
-  pg.text('-', cx, sy + 40, {size: 22, bold: true, align: 'center'});
-  const team = (t, right) => {
-    const x = right ? cx + 14 + bw + 18 : cx - 14 - bw - 18, c = m[t].c;
-    pg.rect(right ? x : x - 14, sy + 26, 14, 14, {fill: c, stroke: INK, lw: 0.6});
-    pg.text(colName(c).toUpperCase(), right ? x + 20 : x - 20, sy + 38, {size: 14, bold: true, align: right ? 'left' : 'right', max: 150});
-  };
-  team('A', false); team('B', true);
-  // tabelle: una riga per giocatore, una crocetta per ogni gol, assist o autogol
-  const top = sy + bh + 34, foot = PDFH - 36, notesMin = 64, HDR = 24;
-  const rowsN = blocks.reduce((s, b) => s + b.rows, 0), gap = 14;
-  const rh = Math.max(15, Math.min(22, (foot - 30 - notesMin - top - blocks.length * (HDR + gap)) / rowsN));
-  const bs = Math.min(12, rh - 6), step = bs + 3.5;
-  const cols = [['GOL', 8], ['ASSIST', 6], ['AUTOGOL', 3]];
-  let gx = R - 4; const groups = [];
-  for (let i = cols.length - 1; i >= 0; i--) { const w = cols[i][1] * step - 3.5; gx -= w; groups.unshift({l: cols[i][0], n: cols[i][1], x: gx, w}); gx -= 16; }
-  if (blocks[0].pick) { const w = 2 * step - 3.5; gx -= w - 4; groups.unshift({l: 'SQUADRA', n: 2, x: gx, w, pick: true}); gx -= 16; }
-  const nameX = L + 22, nameW = gx - nameX - 4;
-  let y = top;
-  blocks.forEach(b => {
-    pg.rect(L, y, R - L, HDR, {fill: INK});
-    let tx = L + 8;
-    if (b.c) { pg.rect(tx, y + 6, 12, 12, {fill: b.c, stroke: '#ffffff', lw: 0.6}); tx += 18; }
-    pg.text(b.n.toUpperCase(), tx, y + 16.5, {size: 11, bold: true, color: '#ffffff', max: nameW - 20});
-    groups.forEach(q => pg.text(q.l, q.x + q.w / 2, y + 16, {size: 7.5, bold: true, color: '#ffffff', align: 'center'}));
-    y += HDR;
-    for (let i = 0; i < b.rows; i++) {
-      const p = b.p[i], by = y + i * rh;
-      if (i % 2) pg.rect(L, by, R - L, rh, {fill: '#f5f6f8'});
-      pg.line(L, by + rh, R, by + rh, LINE, 0.5);
-      pg.text(String(i + 1), L + 14, by + rh / 2 + 3.5, {size: 8, color: MUT, align: 'right'});
-      if (p) pg.text(pl(p).n + (m.caps.includes(p) ? ' (C)' : ''), nameX, by + rh / 2 + 3.8, {size: rh < 18 ? 9.5 : 10.5, max: nameW});
-      else pg.line(nameX, by + rh - 4, nameX + Math.min(nameW, 170), by + rh - 4, '#9ca3af', 0.5, '1 2');
-      groups.forEach(q => {
-        for (let k = 0; k < q.n; k++) {
-          const bx = q.x + k * step;
-          pg.rect(bx, by + (rh - bs) / 2, bs, bs, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
-        }
-      });
-    }
-    y += b.rows * rh + gap;
+  pg.text(g?.n || 'Calcetto', R, 23, {size: 12, bold: true, color: '#ffffff', align: 'right', max: 300});
+  pg.text(`${when.charAt(0).toUpperCase() + when.slice(1)} · ore ${hm(m.dt)}`, R, 40, {size: 9.5, color: '#c9ccd3', align: 'right', max: 320});
+  // campo e risultato
+  pg.text(`Campo: ${fd(m.fid)?.n || m.loc || '-'}`, L, 72, {size: 10, max: 220});
+  pg.text(`Calcetto a ${m.fmt}`, L, 86, {size: 10, color: MUT});
+  const cx = PDFW / 2, bw = 42, bh = 34, sy = 62;
+  pg.text('RISULTATO FINALE', cx, sy + 2, {size: 7.5, bold: true, color: MUT, align: 'center'});
+  pg.rect(cx - 12 - bw, sy + 7, bw, bh, {fill: '#ffffff', stroke: INK, lw: 1.2});
+  pg.rect(cx + 12, sy + 7, bw, bh, {fill: '#ffffff', stroke: INK, lw: 1.2});
+  pg.text('-', cx, sy + 30, {size: 18, bold: true, align: 'center'});
+  ['A','B'].forEach(t => {
+    const right = t === 'B', x = right ? cx + 12 + bw + 14 : cx - 12 - bw - 14, c = m[t].c;
+    pg.rect(right ? x : x - 12, sy + 18, 12, 12, {fill: c, stroke: INK, lw: 0.6});
+    pg.text(colName(c).toUpperCase(), right ? x + 18 : x - 18, sy + 28.5, {size: 13, bold: true, align: right ? 'left' : 'right', max: 140});
   });
-  if (blocks[0].pick) { pg.text(`Squadre non ancora fatte: nella colonna Squadra la prima casella è ${colName(m.A.c)}, la seconda ${colName(m.B.c)}.`, L, y - 4, {size: 7.5, color: MUT, max: R - L}); y += 10; }
-  // note
-  pg.text('NOTE (cartellini, cambi, chi è arrivato tardi...)', L, y + 6, {size: 8, bold: true, color: MUT});
-  for (let ly = y + 26; ly < foot - 26; ly += 20) pg.line(L, ly, R, ly, LINE, 0.5);
-  pg.text("Una crocetta per ogni gol, assist o autogol (l'autogol conta per la squadra avversaria). Righe vuote per chi si aggiunge.", L, foot - 10, {size: 7.5, color: MUT, max: R - L});
-  pg.text("Finita la partita l'admin riporta tutto nell'app: Tabellino > Riporta dal foglio partita.", L, foot + 2, {size: 7.5, color: MUT, max: R - L});
+  // due colonne, una per squadra
+  const top = 110, foot = PDFH - 34, cw = (R - L - 22) / 2, rh = 19, HDR = 22;
+  ['A','B'].forEach((t, ti) => {
+    const x0 = L + ti * (cw + 22), c = m[t].c, rows = t === 'A' ? S.ra : S.rb, n0 = t === 'A' ? 1 : S.b0;
+    pg.rect(x0, top, cw, HDR, {fill: INK});
+    pg.rect(x0 + 8, top + 5, 12, 12, {fill: c, stroke: '#ffffff', lw: 0.6});
+    pg.text(colName(c).toUpperCase(), x0 + 26, top + 15.5, {size: 11, bold: true, color: '#ffffff'});
+    // elenco giocatori con il numero da usare nel foglio
+    const rw = 150, y0 = top + HDR + 4;
+    pg.text('N.', x0 + 4, y0 + 10, {size: 7, bold: true, color: MUT});
+    pg.text('GIOCATORE', x0 + 28, y0 + 10, {size: 7, bold: true, color: MUT});
+    for (let i = 0; i < rows; i++) {
+      const p = m[t].p[i], by = y0 + 14 + i * rh;
+      pg.rect(x0, by + 2, 22, rh - 4, {fill: i % 2 ? '#e5e7eb' : '#f3f4f6'});
+      pg.text(String(n0 + i), x0 + 11, by + rh / 2 + 3.5, {size: 10, bold: true, align: 'center'});
+      if (p) pg.text(pl(p).n + (m.caps.includes(p) ? ' (C)' : ''), x0 + 28, by + rh / 2 + 3.5, {size: 10, max: rw - 30});
+      pg.line(x0 + 28, by + rh - 2, x0 + rw, by + rh - 2, LINE, 0.5, p ? null : '1 2');
+    }
+    // gol uno per riga: numero di chi segna, numero di chi fa l'assist, AG se è autogol
+    const gx = x0 + rw + 14, gw = x0 + cw - gx, w1 = 18, wa = 26, wb = (gw - w1 - wa) / 2;
+    const cols = [[gx, w1, '#'], [gx + w1, wb, 'GOL (n.)'], [gx + w1 + wb, wb, 'ASSIST (n.)'], [gx + w1 + 2 * wb, wa, 'AG']];
+    cols.forEach(([x, w, l]) => pg.text(l, x + w / 2, y0 + 10, {size: 7, bold: true, color: MUT, align: 'center'}));
+    const nG = Math.floor((foot - 8 - (y0 + 14)) / rh);
+    for (let i = 0; i < nG; i++) {
+      const by = y0 + 14 + i * rh;
+      if (i % 2) pg.rect(gx, by, gw, rh, {fill: '#f5f6f8'});
+      pg.text(String(i + 1), gx + w1 / 2, by + rh / 2 + 3, {size: 7.5, color: MUT, align: 'center'});
+      pg.rect(gx + w1 + 4, by + 2.5, wb - 8, rh - 5, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
+      pg.rect(gx + w1 + wb + 4, by + 2.5, wb - 8, rh - 5, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
+      pg.rect(gx + w1 + 2 * wb + (wa - 11) / 2, by + (rh - 11) / 2, 11, 11, {fill: '#ffffff', stroke: '#4b5563', lw: 0.6});
+    }
+    if (!has) pg.text('Squadre da fare: nomi a penna.', x0, y0 + 14 + rows * rh + 14, {size: 7.5, color: MUT, max: rw + 6});
+  });
+  pg.text("Per ogni gol scrivi il numero di chi segna e, se c'è, di chi fa l'assist. Autogol: nella colonna della squadra che prende il punto scrivi il numero di chi l'ha fatto e fai una X in AG.", L, foot + 10, {size: 7.5, color: MUT, max: R - L});
+  pg.text("Finita la partita l'admin riporta tutto nell'app: Tabellino > Riporta dal foglio partita.", L, foot + 21, {size: 7.5, color: MUT, max: R - L});
   return pdfFile(pg, `Foglio partita ${g?.n || ''} ${ymd(m.dt)}`);
 }
 function sheetMake(m) {
@@ -2024,47 +2023,35 @@ function sheetMake(m) {
   expF = {file, url: URL.createObjectURL(file)};
   const canSh = !!navigator.canShare?.({files: [file]}), has = m.A.p.length + m.B.p.length > 0;
   modal(`<h3 style="font-size:26px">Foglio partita pronto</h3><p class="small" style="margin:6px 0 4px"><b>${esc(file.name)}</b></p>
-    <p class="small mut">Un foglio A4 con ${has ? 'le due squadre' : 'i presenti (le squadre non sono ancora fatte)'}, le caselle per gol, assist e autogol e qualche riga vuota per chi si aggiunge. Stampalo e portalo al campo: a fine partita l'admin lo riporta nel Tabellino con <b>Riporta dal foglio partita</b>.</p>
-    ${has ? '' : '<p class="small mut" style="margin-top:6px">Se componi prima le squadre, il foglio esce già diviso per squadra.</p>'}
+    <p class="small mut">Un foglio A4 in orizzontale: per ogni squadra ${has ? 'i giocatori con un numero' : 'i numeri dei giocatori (le squadre non sono ancora fatte: i nomi si scrivono a penna)'} e l'elenco dei gol, dove per ogni gol si scrive il numero di chi segna e di chi fa l'assist. Stampalo e portalo al campo: a fine partita l'admin lo riporta nel Tabellino con <b>Riporta dal foglio partita</b>.</p>
     <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ${canSh ? 'ghost' : 'sp'}" href="${expF.url}" download="${esc(file.name)}">Scarica</a>${canSh ? '<button class="btn sp" data-act="expsh">Condividi</button>' : ''}</div>`);
 }
-// dal foglio al tabellino: per ogni giocatore quanti gol, assist e autogol
+// dal foglio al tabellino: un gol per riga, come sul foglio (scegliere un avversario come marcatore = autogol)
+function feRow(m, t) {
+  const N = sheetNums(m).n, o = t === 'A' ? 'B' : 'A', opt = p => `<option value="${p}">${N[p]} · ${nm(p)}</option>`;
+  return `<div class="fer" data-t="${t}"><select data-k="p" aria-label="Chi ha segnato"><option value="">Gol di…</option>${m[t].p.map(opt).join('')}<optgroup label="Autogol di">${m[o].p.map(opt).join('')}</optgroup></select>
+    <select data-k="a" aria-label="Assist"><option value="">Nessun assist</option>${m[t].p.map(opt).join('')}</select><button type="button" class="x" data-act="fedel" aria-label="Togli questo gol">×</button></div>`;
+}
 function sheetEntry(m) {
   if (!m.A.p.length && !m.B.p.length) { toast('Componi prima le squadre'); return; }
-  const inp = (k, p, l) => `<input type="number" min="0" max="30" inputmode="numeric" placeholder="0" data-fe="${k}" data-p="${p}" aria-label="${l} di ${nm(p)}">`;
-  const team = t => `<div class="feh"><b>${tdot(m[t].c)}${colName(m[t].c)}</b><span>Gol</span><span>Assist</span><span>Autogol</span></div>
-    ${m[t].p.map(p => `<div class="fe"><span class="nm">${nm(p)}</span>${inp('g', p, 'Gol')}${inp('a', p, 'Assist')}${inp('o', p, 'Autogol')}</div>`).join('')}`;
+  const team = t => `<div class="feh">${tdot(m[t].c)}<b>Gol ${colName(m[t].c)}</b></div><div id="fe-${t}">${feRow(m, t)}</div>
+    <button type="button" class="btn ghost sm" style="margin-top:6px" data-act="feadd" data-m="${m.id}" data-t="${t}">+ Gol ${colName(m[t].c)}</button>`;
   modal(`<h3 style="font-size:26px">Riporta dal foglio partita</h3>
-    <p class="small mut" style="margin:6px 0 10px">Conta le crocette sul foglio e scrivi i numeri. Lascia vuoto dove non c'è niente.${m.goals.length ? ` Nel tabellino ci sono già ${m.goals.length} gol: questi si aggiungono.` : ''} Chi era su una riga vuota va prima messo in una squadra.</p>
-    <div class="fet">${team('A')}${team('B')}</div>
-    <p class="err" id="feerr" style="margin-top:8px"></p>
+    <p class="small mut" style="margin:6px 0 4px">Copia i gol dal foglio, una riga per gol: chi segna e chi fa l'assist (il numero è quello del foglio). Per un autogol scegli il giocatore sotto "Autogol di". Le righe lasciate vuote non contano.${m.goals.length ? ` Nel tabellino ci sono già ${m.goals.length} gol: questi si aggiungono.` : ''}</p>
+    ${team('A')}${team('B')}
+    <p class="err" id="feerr" style="margin-top:10px"></p>
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" data-act="fesave" data-m="${m.id}">Salva nel tabellino</button></div>`);
 }
-// un evento per ogni gol; gli assist si abbinano ai gol della stessa squadra (mai a un gol proprio)
-function sheetRows(m, n) {
-  const rows = [];
-  for (const t of ['A','B']) {
-    const goals = [], ast = [];
-    m[t].p.forEach(p => { const c = n[p] || {}; for (let i = 0; i < (c.g || 0); i++) goals.push({p, a: null}); if (c.a) ast.push([p, c.a]); for (let i = 0; i < (c.o || 0); i++) rows.push({match_id: m.id, kind: 'g', player_id: p, own: true, minute: 0}); });
-    const tot = ast.reduce((s, x) => s + x[1], 0);
-    if (tot > goals.length) throw new Error(`${colName(m[t].c)}: ${tot} assist ma solo ${goals.length} gol. Ogni assist va con un gol della stessa squadra.`);
-    ast.sort((x, y) => y[1] - x[1]);
-    for (const [p, k] of ast) for (let i = 0; i < k; i++) {
-      const free = goals.filter(q => !q.a && q.p !== p);
-      if (!free.length) throw new Error(`${pl(p).n} non può fare assist a se stesso: controlla i numeri.`);
-      const left = q => goals.filter(z => !z.a && z.p === q.p).length;
-      free.sort((x, y) => left(y) - left(x))[0].a = p;
-    }
-    goals.forEach(q => rows.push({match_id: m.id, kind: 'g', player_id: q.p, assist_id: q.a, minute: 0}));
-  }
-  return rows;
-}
 async function sheetSave(m) {
-  const n = {}, err = document.getElementById('feerr');
-  document.querySelectorAll('[data-fe]').forEach(i => { const v = Math.max(0, Math.min(30, parseInt(i.value, 10) || 0)); if (v) (n[i.dataset.p] = n[i.dataset.p] || {})[i.dataset.fe] = v; });
-  let rows;
-  try { rows = sheetRows(m, n); } catch (e) { err.textContent = e.message; return; }
-  if (!rows.length) { err.textContent = 'Non hai scritto nessun numero.'; return; }
+  const err = document.getElementById('feerr'), rows = [];
+  for (const r of document.querySelectorAll('.fer')) {
+    const t = r.dataset.t, p = r.querySelector('[data-k="p"]').value, a = r.querySelector('[data-k="a"]').value;
+    if (!p) { if (a) { err.textContent = `C'è un assist di ${pl(a).n} senza chi ha segnato.`; return; } continue; }
+    const own = sideOf(m, p) !== t;
+    if (!own && a === p) { err.textContent = `${pl(p).n} non può fare assist a se stesso.`; return; }
+    rows.push(own ? {match_id: m.id, kind: 'g', player_id: p, own: true, minute: 0} : {match_id: m.id, kind: 'g', player_id: p, assist_id: a || null, minute: 0});
+  }
+  if (!rows.length) { err.textContent = 'Non hai inserito nessun gol.'; return; }
   const r = await db(sb.from('events').insert(rows).select(), `Riportati ${rows.length} gol nel tabellino`);
   if (!r) return;
   r.forEach(e => m.goals.push({id: e.id, p: e.player_id, a: e.assist_id, m: e.minute, o: !!e.own}));
