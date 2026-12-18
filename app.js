@@ -601,10 +601,10 @@ function tConv(m) {
   const so = ['present','reserve','pending','absent'];
   const ord = Object.keys(m.cu).sort((a, b) => (b === me) - (a === me) || so.indexOf(m.cu[a]) - so.indexOf(m.cu[b]) || (m.cu[a] === 'reserve' ? resN(m, a) - resN(m, b) : 0) || pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n));
   const need = m.fmt * 2;
-  return `<h2>Chi c'è</h2><div class="card">
+  return `<div class="cusum"><h2>Chi c'è</h2><div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font:800 30px 'Barlow Condensed'">${c.y} <span class="mut" style="font-size:18px">su ${need} necessari</span></b><span class="small mut">${c.r ? `${c.r} ${c.r === 1 ? 'riserva' : 'riserve'} · ` : ''}${c.n} assenti · ${c.w} in attesa</span></div>
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
-    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca. Chi risponde adesso entra in riserva e prende il posto di chi rinuncia.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div>
+    <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca. Chi risponde adesso entra in riserva e prende il posto di chi rinuncia.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
     ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
