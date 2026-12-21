@@ -329,3 +329,23 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 /* Convocati: riepilogo "Chi c'è" fisso in alto, scorre solo la lista */
 .cusum{position:sticky;top:0;z-index:5;background:var(--bg);padding:env(safe-area-inset-top,0px) 0 2px;margin-top:-2px}
 .cusum h2{margin-top:0;padding-top:24px}
+/* meteo della partita */
+.wx{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:12px;padding:8px 12px;margin-top:10px;text-align:left;color:inherit;font:inherit}
+.wx-nx{background:#0000002a}
+.wx-mh{background:#ffffff14;color:#fff;margin-top:12px}
+.wx-mh .chev{margin-left:auto;color:#c9ccd3;font-size:22px}
+.wxi{font-size:28px;line-height:1;flex:none}
+.wxt{flex:1;display:flex;flex-direction:column;gap:2px;line-height:1.25}
+.wxr{display:flex;flex-direction:column;gap:5px}
+.wxbar{position:relative;display:block;height:8px;border-radius:99px;background:linear-gradient(90deg,#1fae5b,#9ccc3a 30%,#f2c200 55%,#f07a1a 75%,#e0332c);margin:2px 7px 4px 0}
+.wxbar i{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#fff;border:3px solid var(--top);box-shadow:0 1px 3px #0006}
+.wxbig{display:flex;align-items:center;gap:14px;margin-top:12px}
+.wxbig .wxi{font-size:44px}
+.wxsc{display:flex;justify-content:space-between;margin-top:2px}
+.wxhs{padding:6px 12px}
+.wxh{display:grid;grid-template-columns:46px 30px 36px 1fr 62px;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.wxh:first-child{border-top:0}
+.wxh.on b{color:var(--accink)}
+.wxh .wxi{font-size:22px}
+.wxhp{display:flex;flex-direction:column;gap:3px}
+.wxh>:last-child{text-align:right}

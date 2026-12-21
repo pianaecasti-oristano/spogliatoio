@@ -288,6 +288,7 @@ function vMatches() {
       <div class="small" style="font-weight:600">${nx.cs ? '● In diretta' : esc(nx.loc)}</div>
       <div class="big">${esc(day(nx.dt))} · ${hm(nx.dt)}</div>
       <div class="small">${c.y} presenti${c.r ? `, ${c.r} ${c.r === 1 ? 'riserva' : 'riserve'}` : ''}, ${c.w} in attesa</div>
+      ${wxHtml(nx, 'nx')}
       ${me && nx.st === 'sched' ? `<div class="nxcu">${cuSeg(nx, me, true, true)}${full(nx) && r !== 'present' && r !== 'reserve' ? '<p class="small" style="margin-top:6px">Partita al completo: rispondendo Presente entri in riserva.</p>' : ''}</div>` : ''}
       <div class="row" style="margin-top:12px;justify-content:center"><a class="btn ghost nxopen" href="#m-${nx.id}">Apri</a></div></section>`;
   }
@@ -463,6 +464,73 @@ const hasPos = f => f && f.lat != null && f.lng != null;
 const gmaps = f => hasPos(f) ? `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(f.ad || f.n)}`;
 const waze = f => `https://waze.com/ul?ll=${f.lat},${f.lng}&navigate=yes`;
 const amaps = f => `https://maps.apple.com/?daddr=${f.lat},${f.lng}`;
+
+/* ---------- Meteo al campo (Open-Meteo: gratuito, senza chiave) ---------- */
+const WX_DAYS = 10, WX_TTL = 30 * 6e4;
+const wxC = (() => { try { return JSON.parse(localStorage.getItem('wx') || '{}'); } catch { return {}; } })(), wxBusy = {};
+const wxKey = f => `${(+f.lat).toFixed(2)},${(+f.lng).toFixed(2)}`;
+function wxLoad(k) {
+  const c = wxC[k];
+  if (wxBusy[k] || (c && Date.now() - (c.at || c.fail) < (c.t ? WX_TTL : 5 * 6e4))) return;
+  wxBusy[k] = 1;
+  const [la, lo] = k.split(','), ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 10000);
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day&daily=sunset&timezone=auto&timeformat=unixtime&forecast_days=16`, {signal: ctl.signal})
+    .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+      const h = d.hourly, ms = a => a.map(x => x * 1000);
+      wxC[k] = {at: Date.now(), t: ms(h.time), te: h.temperature_2m, pp: h.precipitation_probability, mm: h.precipitation, wc: h.weather_code, ws: h.wind_speed_10m, dy: h.is_day, ss: ms(d.daily.sunset || [])};
+      for (const x in wxC) if (Date.now() - (wxC[x].at || wxC[x].fail) > DAY) delete wxC[x];
+      try { localStorage.setItem('wx', JSON.stringify(wxC)); } catch {}
+    }).catch(() => { if (!wxC[k]?.t) wxC[k] = {fail: Date.now()}; else wxC[k].at = Date.now() - WX_TTL + 5 * 6e4; })
+    .finally(() => { clearTimeout(to); delete wxBusy[k]; wxPaint(); });
+}
+// previsione per l'ora della partita (l'ora del calcio d'inizio e quella dopo)
+function wxOf(m) {
+  const f = fd(m.fid), now = Date.now();
+  if (!hasPos(f) || m.st === 'done' || m.dt < now - 3 * H) return null;
+  if (m.dt > now + WX_DAYS * DAY) return {far: m.dt - WX_DAYS * DAY};
+  const k = wxKey(f), c = wxC[k];
+  wxLoad(k);
+  if (!c?.t) return c?.fail ? null : {wait: 1};
+  let i = -1; c.t.forEach((t, x) => { if (t <= m.dt) i = x; });
+  if (i < 0 || i >= c.t.length - 1 && c.t[i] < m.dt - H) return null;
+  const j = Math.min(i + 1, c.t.length - 1), both = a => [a[i], a[j]].filter(v => v != null);
+  const pp = both(c.pp), ss = c.ss.find(t => new Date(t).toDateString() === new Date(m.dt).toDateString());
+  return {k, i, wc: Math.max(...both(c.wc)), dy: c.dy[i], te: Math.round(c.te[i]), pp: pp.length ? Math.max(...pp) : null,
+    mm: both(c.mm).reduce((s, v) => s + v, 0), ws: Math.round(Math.max(...both(c.ws))), ss};
+}
+const wxIco = (c, d) => c === 0 ? (d ? '☀️' : '🌙') : c <= 2 ? (d ? '🌤️' : '☁️') : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️';
+const wxTxt = c => c === 0 ? 'Sereno' : c <= 2 ? 'Poco nuvoloso' : c === 3 ? 'Nuvoloso' : c <= 48 ? 'Nebbia' : c <= 57 ? 'Pioggerella' : c <= 67 ? 'Pioggia' : c <= 77 ? 'Neve' : c <= 82 ? 'Rovesci' : c <= 86 ? 'Neve' : 'Temporale';
+const wxRain = p => p <= 20 ? 'improbabile' : p <= 50 ? 'possibile' : p <= 75 ? 'probabile' : 'quasi certa';
+const wxBar = p => `<span class="wxbar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="Probabilità di pioggia ${p}%"><i style="left:${p}%"></i></span>`;
+// kind: 'nx' riquadro arancione della prossima partita, 'mh' intestazione della partita
+function wxHtml(m, kind) {
+  const w = wxOf(m); if (!w) return '';
+  const tag = kind === 'mh' && w.i != null ? `button type="button" data-act="wx" data-m="${m.id}"` : 'div';
+  let in_;
+  if (w.far) in_ = `<span class="wxi">🌦️</span><span class="wxt small">Previsione meteo disponibile da ${esc(day(w.far))}</span>`;
+  else if (w.wait) in_ = `<span class="wxi">⏳</span><span class="wxt small">Meteo in arrivo…</span>`;
+  else in_ = `<span class="wxi">${wxIco(w.wc, w.dy)}</span><span class="wxt"><b>${w.te}° · ${wxTxt(w.wc)}</b>${w.pp != null ? `<span class="wxr"><span class="small">Pioggia ${w.pp}% · ${wxRain(w.pp)}</span>${wxBar(w.pp)}</span>` : ''}</span>${kind === 'mh' ? '<span class="chev" aria-hidden="true">›</span>' : ''}`;
+  return `<${tag} class="wx wx-${kind}" data-wx="${m.id}" data-k="${kind}"${kind === 'mh' && w.i != null ? ' aria-label="Meteo della partita, dettagli"' : ''}>${in_}</${tag.split(' ')[0]}>`;
+}
+function wxPaint() {
+  document.querySelectorAll('[data-wx]').forEach(el => { const m = mt(el.dataset.wx); el.outerHTML = (m && wxHtml(m, el.dataset.k)) || ''; });
+}
+function wxModal(m) {
+  const w = wxOf(m), c = w && wxC[w.k]; if (!c?.t) return;
+  const rows = [];
+  for (let x = Math.max(0, w.i - 1); x <= Math.min(c.t.length - 1, w.i + 2); x++) {
+    const p = c.pp[x];
+    rows.push(`<div class="wxh${x === w.i ? ' on' : ''}"><b>${hm(c.t[x])}</b><span class="wxi">${wxIco(c.wc[x], c.dy[x])}</span><span>${Math.round(c.te[x])}°</span>
+      <span class="wxhp">${p != null ? `<span class="small">${p}%${c.mm[x] ? ` · ${String(c.mm[x]).replace('.', ',')} mm` : ''}</span>${wxBar(p)}` : '<span class="small mut">—</span>'}</span><span class="small mut">${Math.round(c.ws[x])} km/h</span></div>`);
+  }
+  modal(`<h3 style="font-size:26px">Meteo al campo</h3><p class="small mut" style="margin-top:4px">${esc(fd(m.fid)?.n || m.loc)} · ${esc(day(m.dt))} · calcio d'inizio alle ${hm(m.dt)}</p>
+    <div class="card wxbig"><span class="wxi">${wxIco(w.wc, w.dy)}</span><span><b style="font:800 30px 'Barlow Condensed'">${w.te}°</b> ${wxTxt(w.wc)}<br>
+      <span class="small mut">Vento fino a ${w.ws} km/h${w.ss ? ` · tramonto alle ${hm(w.ss)}` : ''}</span></span></div>
+    ${w.pp != null ? `<p style="margin-top:12px"><b>Pioggia ${w.pp}%</b> · ${wxRain(w.pp)}</p>${wxBar(w.pp)}<div class="wxsc small mut"><span>0%</span><span>50%</span><span>100%</span></div>` : ''}
+    <h2 style="font-size:20px;margin-top:18px">Ora per ora</h2><div class="card wxhs">${rows.join('')}</div>
+    <p class="note">Probabilità di pioggia: la più alta tra l'ora del calcio d'inizio e quella dopo. Previsioni di Open-Meteo, aggiornate ogni mezz'ora; compaiono ${WX_DAYS} giorni prima della partita e sono più affidabili man mano che si avvicina.</p>
+    <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
+}
 const svChips = (sv, all) => (all ? SV : SV.filter(x => sv.includes(x[0]))).map(([k, e, n]) => `<span class="pill sv ${sv.includes(k) ? 'on' : ''}">${e} ${n}</span>`).join('');
 function fieldSel(gid, fid, loc) {
   const fs = F.filter(f => f.g === gid), cur = fd(fid) ? fid : fs.find(f => f.n.toLowerCase() === (loc || '').trim().toLowerCase())?.id || (fs.length ? fs[0].id : '');
@@ -586,6 +654,7 @@ function vMatch(id) {
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
   hd(`<div class="hero mhero"><div class="mtop"><div><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1></div><button class="wabtn sm" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg><span>Avvisa</span></button></div>
     <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
+    ${wxHtml(m, 'mh')}
     <div class="tabs ul" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === t}" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
   return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
@@ -1176,6 +1245,7 @@ document.addEventListener('click', async e => {
   const a = b.dataset.act;
   if (a === 'amode') { authMode = b.dataset.v; authErr = ''; authInfo = ''; render(); }
   else if (a === 'tab') { goTab(m, b.dataset.t); }
+  else if (a === 'wx') wxModal(m);
   else if (a === 'cu' || a === 'cuok') {
     const p = b.dataset.p, v = b.dataset.v;
     if (!p || m.cu[p] === v) return;
