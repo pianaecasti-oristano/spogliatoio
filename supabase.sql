@@ -900,3 +900,24 @@ begin
 end $$;
 revoke all on function public.import_group(uuid, jsonb) from public, anon;
 grant execute on function public.import_group(uuid, jsonb) to authenticated;
+
+-- ---------- aggiornamento: risultato finale senza marcatori e fine partita in un passaggio (dicembre 2026) ----------
+-- L'admin scrive il punteggio di una partita non ancora conclusa: risultato e chiusura si salvano insieme,
+-- così la notifica di fine partita parte già con il punteggio giusto.
+create or replace function public.finish_match(p_match uuid, p_a int, p_b int, p_lock boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null or not is_admin(m.group_id) then raise exception 'Solo l''admin conclude la partita'; end if;
+  if m.status <> 'sched' then raise exception 'La partita è già conclusa'; end if;
+  if p_a is null or p_b is null then raise exception 'Scrivi i gol di tutte e due le squadre'; end if;
+  perform set_config('app.score_rpc', '1', true);
+  update matches set score_a = p_a, score_b = p_b, score_locked = coalesce(p_lock, false),
+    status = 'done', vote_deadline = now() + interval '48 hours',
+    clock_acc = least(36000, round(m.clock_acc + coalesce(greatest(0, extract(epoch from now() - m.clock_start)), 0))), clock_start = null
+  where id = p_match;
+  perform set_config('app.score_rpc', '', true);
+end $$;
+revoke all on function public.finish_match(uuid, int, int, boolean) from public, anon;
+grant execute on function public.finish_match(uuid, int, int, boolean) to authenticated;

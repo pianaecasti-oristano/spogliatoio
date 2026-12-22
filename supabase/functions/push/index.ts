@@ -47,6 +47,7 @@ Deno.serve(async req => {
     const A: string[] = m.team_a?.p ?? [], B: string[] = m.team_b?.p ?? [];
     let a = 0, bb = 0;
     for (const e of ev ?? []) { const inA = A.includes(e.player_id), inB = B.includes(e.player_id); if (!inA && !inB) continue; if (inA !== !!e.own) a++; else bb++; }
+    if (m.score_a != null) { a = m.score_a; bb = m.score_b; } // risultato scritto a mano dall'admin
     return { ev: ev ?? [], line: `${cn(m.team_a?.c)} ${a}–${bb} ${cn(m.team_b?.c)}`, A };
   };
 

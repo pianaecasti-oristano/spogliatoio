@@ -846,6 +846,7 @@ function tTab(m) {
     ${m.st === 'done' && has ? `<button class="btn" style="margin-top:14px;width:100%" data-act="shot" data-m="${m.id}">Condividi il risultato</button>` : ''}
     ${ed && m.st === 'done' ? m.lk ? `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="unlk" data-m="${m.id}">🔓 Sblocca il risultato</button>`
       : `<button class="btn ghost" style="margin-top:10px;width:100%" data-act="scr" data-m="${m.id}">✏️ Modifica risultato</button>` : ''}
+    ${ed && has && m.st !== 'done' ? `<button class="btn" style="margin-top:14px;width:100%" data-act="scr" data-m="${m.id}">✏️ Scrivi il risultato finale</button>` : ''}
     ${m.st !== 'done' ? sheetBtn(m) : ''}</div>`;
   if (!has) return h + '<p class="card empty" style="margin-top:10px">Componi prima le squadre per compilare il tabellino.</p>';
   h += evList(m, ed && !m.lk);
@@ -1368,19 +1369,28 @@ document.addEventListener('click', async e => {
     await db(sb.from('events').delete().eq('id', id), 'Evento eliminato');
   }
   else if (a === 'scr') {
-    const s = score(m), inp = (id, t, v) => `<div style="flex:1;text-align:center"><label for="${id}">${tdot(m[t].c)} ${colName(m[t].c)}</label><input id="${id}" type="number" min="0" max="99" inputmode="numeric" value="${v}" style="text-align:center;font-size:28px;font-weight:700"></div>`;
-    modal(`<h3 style="font-size:26px">Modifica risultato</h3>
+    // partita non conclusa: il punteggio scritto qui la chiude; senza gol segnati le caselle partono vuote
+    const fin = m.st !== 'done', s = fin && !m.goals.length ? {a:'', b:''} : score(m), inp = (id, t, v) => `<div style="flex:1;text-align:center"><label for="${id}">${tdot(m[t].c)} ${colName(m[t].c)}</label><input id="${id}" type="number" min="0" max="99" inputmode="numeric" value="${v}" style="text-align:center;font-size:28px;font-weight:700"></div>`;
+    modal(`<h3 style="font-size:26px">${fin ? 'Risultato finale' : 'Modifica risultato'}</h3>
       <p class="small mut">Scrivi il risultato finale: marcatori e assist non servono.${m.goals.length ? ` Dai gol del tabellino sarebbe ${gscore(m).a}–${gscore(m).b}.` : ''}</p>
       <div class="row" style="flex-wrap:nowrap;align-items:flex-end;margin-top:10px">${inp('sca', 'A', s.a)}<b style="font-size:28px;padding-bottom:8px">–</b>${inp('scb', 'B', s.b)}</div>
       <label class="row" style="flex-wrap:nowrap;gap:10px;margin-top:14px;font-weight:600"><input type="checkbox" id="sclk" style="width:22px;height:22px;flex:none"> Confermo il risultato e lo blocco</label>
       <p class="small mut" style="margin-top:4px">Bloccato, nessuno lo cambia più (né il tabellino) finché un admin non lo sblocca.</p>
-      <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Annulla</button>${m.sa != null ? `<button class="btn ghost" data-act="scrz" data-m="${m.id}">Usa i gol</button>` : ''}<button class="btn sp" data-act="scrok" data-m="${m.id}">Salva</button></div>`);
+      ${fin ? `<p class="small" style="margin-top:10px">${Date.now() < m.dt ? '<b>Questa partita non è ancora iniziata.</b> ' : ''}Salvando, la partita si conclude: si apre il voto MVP per 48 ore e parte la notifica con il risultato.</p>` : ''}
+      <div class="row" style="margin-top:14px"><button class="btn ghost" data-act="cancel">Annulla</button>${m.sa != null ? `<button class="btn ghost" data-act="scrz" data-m="${m.id}">Usa i gol</button>` : ''}<button class="btn sp" data-act="scrok" data-m="${m.id}">${fin ? 'Salva e concludi' : 'Salva'}</button></div>`);
   }
   else if (a === 'scrok' || a === 'scrz') {
-    const z = a === 'scrz', n = id => Math.trunc(+document.getElementById(id).value);
+    const z = a === 'scrz', n = id => { const v = document.getElementById(id).value.trim(); return v === '' ? NaN : Math.trunc(+v); };
     const x = z ? null : n('sca'), y = z ? null : n('scb'), lk = !z && document.getElementById('sclk').checked;
     if (!z && !([x, y].every(k => Number.isInteger(k) && k >= 0 && k <= 99))) { toast('Scrivi due numeri da 0 a 99'); return; }
     closeModal();
+    if (m.st !== 'done') {
+      const ca = Math.min(36000, Math.round(el(m)));
+      if (await db(sb.rpc('finish_match', {p_match: m.id, p_a: x, p_b: y, p_lock: lk}), `Partita conclusa ${x}–${y}: voto MVP aperto per 48 ore`)) {
+        m.ca = ca; m.cs = null; m.st = 'done'; m.vd = Date.now() + 48 * H; m.sa = x; m.sb = y; m.lk = lk; mtab[m.id] = 'tab'; render();
+      }
+      return;
+    }
     if (await db(sb.rpc('set_score', {p_match: m.id, p_a: x, p_b: y, p_lock: lk}), z ? 'Risultato di nuovo calcolato dai gol' : lk ? `Risultato ${x}–${y} confermato e bloccato` : `Risultato ${x}–${y} salvato`)) {
       m.sa = x; m.sb = y; m.lk = lk; render();
     }
