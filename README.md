@@ -43,6 +43,7 @@ L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della w
 - L'admin manda il link d'invito su WhatsApp. Chi lo apre si registra e, se era già in rosa, tocca il suo nome.
 - L'admin può aggiungere in rosa anche chi non ha l'app: convocazioni e gol si segnano lo stesso. Chi è tolto dalla rosa può rientrare dal link d'invito ("Rientra come…").
 - Campi: l'admin li aggiunge con indirizzo (ricerca, link o coordinate di Google Maps, posizione attuale), servizi, telefono e note. Nella partita il nome del campo apre mappa e indicazioni (Google Maps, Waze, Mappe su iPhone).
+- Ripremendo "Assente" si toglie l'assenza e il giocatore torna in attesa di risposta (l'admin può farlo per tutti).
 - La partita ha le schede Convocati, Squadre, Formazione, Diretta, Tabellino, MVP, che si cambiano anche scorrendo di lato. Squadre, modulo e colori li fanno l'admin, chi ha creato la partita e fino a due capitani scelti dall'admin.
 - Ogni giocatore (o l'admin) può segnarsi infortunato dalla sua scheda: compare una croce rossa accanto al nome.
 - Chi ha già l'app può incollare il link d'invito (o solo il codice) nel campo "Hai un link d'invito?" in Partite o nel Profilo.
