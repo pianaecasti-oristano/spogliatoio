@@ -679,7 +679,7 @@ function tConv(m) {
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
     <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca. Chi risponde adesso entra in riserva e prende il posto di chi rinuncia.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
-    ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente (ripremi per togliere l\'assenza)</p>'}
+    ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente<br>Ripremi Ass. per togliere l\'assenza.</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
     ${canEditM(m) ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">${m.op ? 'Modifica data, campo e attivazione' : 'Modifica data e campo'}</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
