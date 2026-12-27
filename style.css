@@ -349,3 +349,5 @@ textarea{width:100%;font:inherit;font-size:16px;color:inherit;border-radius:12px
 .wxh .wxi{font-size:22px}
 .wxhp{display:flex;flex-direction:column;gap:3px}
 .wxh>:last-child{text-align:right}
+.opn{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;border-left:4px solid var(--acc)}
+.opn .btn{flex:none}

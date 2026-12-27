@@ -98,6 +98,7 @@ const isStaff = gid => isAdm(gid) || isMis(gid);
 const canEditM = m => isAdm(m.g) || (isMis(m.g) && m.cb === user?.id && m.st !== 'done');
 const roleTag = x => x.adm ? ' · admin' : x.mis ? ' · mister' : '';
 const myName = () => user?.user_metadata?.name || (user?.email || '').split('@')[0] || 'Io';
+const opT = t => `${day(t)} alle ${hm(t)}`; // quando si attiva una partita programmata
 const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const inviteUrl = g => location.origin + location.pathname + '#join-' + g.code;
 // cronometro della diretta: secondi giocati, minuto corrente, mm:ss
@@ -167,7 +168,7 @@ async function reload() {
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
     A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
-    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, sa:m.score_a, sb:m.score_b, lk:!!m.score_locked, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
+    vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, sa:m.score_a, sb:m.score_b, lk:!!m.score_locked, op:m.opens_at ? Date.parse(m.opens_at) : null, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
   const off = new Set(P.filter(p => !p.act).map(p => p.id));
   cr.forEach(c => { const m = byId[c.match_id]; if (m && !(m.st !== 'done' && off.has(c.player_id))) { m.cu[c.player_id] = c.status; m.ra[c.player_id] = c.responded_at ? Date.parse(c.responded_at) : 0; } });
@@ -195,11 +196,12 @@ function matchCard(m) {
   const d = new Date(m.dt), c = counts(m), s = score(m), g = grp(m.g), me = meIn(m.g);
   let right;
   if (m.st === 'done') right = `<span class="score">${tdot(m.A.c)}${s.a}–${s.b}${tdot(m.B.c)}</span>`;
+  else if (m.op) right = `<span class="pill sp">🕒 Programmata</span>`;
   else if (m.cs) right = `<span class="pill on sp">● In diretta</span>`;
   else right = `<span class="pill sp ${m.cu[me] === 'pending' ? 'on' : m.cu[me] === 'reserve' ? 'rs' : ''}">${m.cu[me] === 'pending' ? 'Rispondi' : m.cu[me] === 'reserve' ? 'Riserva ' + resN(m, me) : c.y + '/' + m.fmt * 2 + ' presenti'}</span>`;
   return `<a class="card mc" href="#m-${m.id}">
     <span class="cal"><b>${d.getDate()}</b><span>${fmtD(m.dt, {month:'short'})}</span></span>
-    <span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'long'})))} · ${hm(m.dt)}</span><br><span class="s">${G.length > 1 ? esc(g?.n) + ' · ' : ''}${esc(m.loc)}</span></span>
+    <span style="flex:1"><span class="t">${esc(cap(fmtD(m.dt, {weekday:'long'})))} · ${hm(m.dt)}</span><br><span class="s">${G.length > 1 ? esc(g?.n) + ' · ' : ''}${esc(m.loc)}${m.op ? `<br>Si attiva ${opT(m.op)}` : ''}</span></span>
     ${right}</a>`;
 }
 
@@ -278,7 +280,7 @@ function vMatches() {
   const g = curG();
   if (!g) { gHead(null, `Ciao ${esc(myName())}`); return noGroup(); }
   const adm = isAdm(g.id), ms = M.filter(m => m.g === g.id).sort((a, b) => a.dt - b.dt);
-  const up = ms.filter(m => m.st === 'sched'), nx = up.find(m => m.dt > Date.now() - 6 * H) || up[0];
+  const up = ms.filter(m => m.st === 'sched'), act = up.filter(m => !m.op), nx = act.find(m => m.dt > Date.now() - 6 * H) || act[0];
   gHead(g, nx ? 'La prossima partita' : 'Partite');
   let h = nAsk();
   if (nx) {
@@ -652,11 +654,13 @@ function vMatch(id) {
   const m = mt(id); if (!m) return loaded ? vMatches() : '';
   const g = grp(m.g), tabs = mTabs(m);
   const t = tabs.some(x => x[0] === mtab[id]) ? mtab[id] : defTab(m);
-  hd(`<div class="hero mhero"><div class="mtop"><div><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1></div><button class="wabtn sm" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg><span>Avvisa</span></button></div>
-    <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : 'in programma'}</p>
+  hd(`<div class="hero mhero"><div class="mtop"><div><div class="kick">${esc(g?.n)}</div><h1>${esc(day(m.dt))} · ${hm(m.dt)}</h1></div>${m.op ? '' : `<button class="wabtn sm" data-act="wa" data-m="${id}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg><span>Avvisa</span></button>`}</div>
+    <p>${fd(m.fid) ? `<a class="hlink" href="#f-${m.fid}">${esc(m.loc)}</a>` : esc(m.loc)} · calcetto a ${m.fmt} · ${m.st === 'done' ? 'conclusa' : m.op ? 'programmata' : 'in programma'}</p>
     ${wxHtml(m, 'mh')}
     <div class="tabs ul" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === t}" class="${k === t ? 'on' : ''}" data-act="tab" data-m="${id}" data-t="${k}">${l}</button>`).join('')}</div></div>`);
-  return ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
+  const opn = m.op ? `<div class="card opn"><span><b>🕒 Si attiva ${opT(m.op)}</b><br><span class="small mut">Per ora la vedono solo admin e mister. A quell'ora compare a tutti e parte la convocazione.</span></span>
+    ${canEditM(m) ? `<button class="btn sm" data-act="opnow" data-m="${id}">Attiva ora</button>` : ''}</div>` : '';
+  return opn + ({conv:tConv, sq:tSq, form:tForm, live:tLive, tab:tTab, mvp:tMvp})[t](m);
 }
 
 function tConv(m) {
@@ -677,7 +681,7 @@ function tConv(m) {
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
     ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
-    ${canEditM(m) ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">Modifica data e campo</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
+    ${canEditM(m) ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">${m.op ? 'Modifica data, campo e attivazione' : 'Modifica data e campo'}</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
 
 function chip(p, drag, m) {
@@ -1562,13 +1566,23 @@ document.addEventListener('click', async e => {
       <form id="nmf" data-g="${b.dataset.g}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(nx)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${last ? hm(last.dt) : '21:00'}"></div></div>
       ${fieldSel(b.dataset.g, last?.fid, last?.loc)}
       <div><label for="nf">Formato</label><select id="nf">${[5,7,8].map(f => `<option value="${f}" ${last?.fmt === f ? 'selected' : ''}>${f === 5 ? 'Calcetto a 5' : 'Calcio a ' + f}</option>`).join('')}</select></div>
-      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Crea e convoca</button></div></form>`);
+      <label class="check"><input type="checkbox" id="opc"> Attiva più tardi</label>
+      <div id="opw" hidden>${opFields(Date.now() + DAY, '09:00')}</div>
+      <p class="err" id="oper" hidden></p>
+      <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp" id="nmb">Crea e convoca</button></div></form>`);
   }
   else if (a === 'editm') {
     modal(`<h3 style="font-size:26px">Modifica partita</h3>
       <form id="emf" data-m="${m.id}"><div class="fg"><div><label for="nd">Data</label><input id="nd" type="date" required value="${ymd(m.dt)}"></div><div><label for="nt">Ora</label><input id="nt" type="time" required value="${hm(m.dt)}"></div></div>
       ${fieldSel(m.g, m.fid, m.loc)}
+      ${m.op ? opFields(m.op, hm(m.op)) + '<p class="err" id="oper" hidden></p>' : ''}
       <div class="row"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn sp">Salva</button></div></form>`);
+  }
+  else if (a === 'opnow') {
+    b.disabled = true;
+    if (await db(sb.from('matches').update({opens_at: null}).eq('id', m.id), 'Partita attivata: convocazioni aperte')) {
+      await reload(); const x = mt(m.id); if (x) waModal(x, 'Partita attivata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.');
+    }
   }
   else if (a === 'newg') {
     modal(`<h3 style="font-size:26px">Nuovo gruppo</h3><form id="ngf"><div><label for="gn">Nome</label><input id="gn" required maxlength="60" placeholder="Es. Calcetto del lunedì"></div>
@@ -1592,6 +1606,15 @@ document.addEventListener('click', async e => {
   else if (a === 'gcol') { const w = document.getElementById('gcs'); w.dataset.v = b.dataset.c; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
 });
 
+// giorno e ora di attivazione di una partita programmata
+const opFields = (t, h) => `<div class="fg"><div><label for="od">Si attiva il</label><input id="od" type="date" value="${ymd(t)}"></div><div><label for="ot">Alle</label><input id="ot" type="time" value="${h}"></div></div>
+  <p class="small mut" style="margin-top:6px">Fino ad allora la vedono solo admin e mister. Poi compare a tutti e parte la convocazione.</p>`;
+function opRead(start) { // orario scelto, oppure null (con il motivo scritto nel modulo)
+  const d = document.getElementById('od').value, t = document.getElementById('ot').value, at = d && t ? dtFrom(d, t) : null;
+  const er = !at ? 'Scegli giorno e ora di attivazione.' : at <= Date.now() ? "L'orario di attivazione è già passato." : at >= start ? "L'attivazione deve essere prima dell'inizio della partita." : '';
+  const e = document.getElementById('oper'); e.textContent = er; e.hidden = !er;
+  return er ? null : at;
+}
 const dtFrom = (d, t) => { const [y, mo, dd] = d.split('-').map(Number), [hh, mi] = t.split(':').map(Number); return new Date(y, mo - 1, dd, hh, mi); };
 
 document.addEventListener('submit', async e => {
@@ -1677,15 +1700,20 @@ document.addEventListener('submit', async e => {
     if (r) { if (r.kind === 'g') { m.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute, o: !!r.own}); m.goals.sort((x, y) => x.m - y.m); } else m.cards.push({id: r.id, p: r.player_id, k: r.card, m: r.minute}); }
     document.activeElement?.blur(); render();
   } else if (f.id === 'nmf') {
-    const fmt = +v('nf');
-    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal(), fmt,
+    const fmt = +v('nf'), start = dtFrom(v('nd'), v('nt')), later = document.getElementById('opc').checked, op = later ? opRead(start) : null;
+    if (later && !op) { btn.disabled = false; return; }
+    const r = await db(sb.from('matches').insert({group_id: f.dataset.g, starts_at: start.toISOString(), ...fieldVal(), fmt, ...(op ? {opens_at: op.toISOString()} : {}),
       team_a: {c: '#ff5b14', f: MOD[fmt][0], p: []}, team_b: {c: '#2456e8', f: MOD[fmt][1], p: []}}).select().single());
     closeModal();
-    if (r) { await reload(); location.hash = 'm-' + r.id; const nm2 = mt(r.id); if (nm2) setTimeout(() => waModal(nm2, 'Partita creata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.'), 300); }
+    if (r) { await reload(); location.hash = 'm-' + r.id; if (op) toast(`Partita programmata: si attiva ${opT(+op)}`); const nm2 = mt(r.id); if (nm2 && !op) setTimeout(() => waModal(nm2, 'Partita creata. Vuoi avvisare il gruppo anche su WhatsApp? Si apre già scritto: scegli il gruppo e premi invio.'), 300); }
   } else if (f.id === 'emf') {
-    const m = mt(f.dataset.m);
+    const m = mt(f.dataset.m), start = dtFrom(v('nd'), v('nt')), later = !!document.getElementById('od'), op = later ? opRead(start) : null;
+    if (later && !op) { btn.disabled = false; return; }
+    const row = {starts_at: start.toISOString(), ...fieldVal()};
     closeModal();
-    if (await db(sb.from('matches').update({starts_at: dtFrom(v('nd'), v('nt')).toISOString(), ...fieldVal()}).eq('id', m.id), 'Partita aggiornata')) await reload();
+    // se intanto la partita si è attivata, l'orario di attivazione non si riscrive
+    if (op && !await db(sb.from('matches').update({opens_at: op.toISOString()}).eq('id', m.id).not('opens_at', 'is', null))) return;
+    if (await db(sb.from('matches').update(row).eq('id', m.id), 'Partita aggiornata')) await reload();
   } else if (f.id === 'ngf') {
     const gid = await db(sb.rpc('create_group', {p_name: v('gn').trim(), p_descr: v('gd').trim(), p_color: COL[[0, 1, 6, 7, 4][G.length % 5]].c, p_my_name: myName()}));
     closeModal();
@@ -1719,6 +1747,7 @@ document.addEventListener('submit', async e => {
 
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'opc') { document.getElementById('opw').hidden = !t.checked; document.getElementById('oper').hidden = true; document.getElementById('nmb').textContent = t.checked ? 'Programma' : 'Crea e convoca'; }
   if (t.id === 'km') { const m = mt(t.dataset.m); m.km = +t.value; delete kst[m.id]; t.blur(); render(); db(sb.from('matches').update({keeper_min: m.km}).eq('id', m.id), m.km ? `Cambio portiere ogni ${m.km} minuti` : 'Avviso cambio portiere spento'); }
   else if (t.id === 'mod') { const m = mt(t.dataset.m); m[ft].f = t.value; t.blur(); render(); saveTeams(m); }
   else if (t.id === 'hg') { hf.g = t.value; t.blur(); render(); }
