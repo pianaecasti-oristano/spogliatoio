@@ -845,12 +845,14 @@ begin
     uid := nullif(r->>'created_by', '')::uuid;
     if not same or (uid is not null and not exists (select 1 from auth.users where id = uid)) then uid := null; end if;
     insert into matches(id, group_id, starts_at, location, fmt, status, team_a, team_b, vote_deadline, created_at, clock_start, clock_acc, keeper_min,
-      reminded_at, field_id, created_by, captains, score_a, score_b, score_locked)
+      reminded_at, field_id, created_by, captains, score_a, score_b, score_locked, opens_at)
     values (nid, p_group, (r->>'starts_at')::timestamptz, coalesce(r->>'location', ''), coalesce((r->>'fmt')::int, 5), coalesce(r->>'status', 'sched'), ta, tb,
       (r->>'vote_deadline')::timestamptz, coalesce((r->>'created_at')::timestamptz, now()), (r->>'clock_start')::timestamptz, coalesce((r->>'clock_acc')::int, 0),
       coalesce((r->>'keeper_min')::int, 6), (r->>'reminded_at')::timestamptz, (fm->>(r->>'field_id'))::uuid, uid,
       coalesce(array(select (pm->>e)::uuid from jsonb_array_elements_text(jarr(r->'captains')) e where pm ? e), '{}'),
-      (r->>'score_a')::int, (r->>'score_b')::int, false);
+      (r->>'score_a')::int, (r->>'score_b')::int, false,
+      -- una partita programmata resta tale solo se l'orario di attivazione deve ancora arrivare
+      case when (r->>'opens_at')::timestamptz > now() then (r->>'opens_at')::timestamptz end);
     -- la partita nuova convoca da sola la rosa di oggi: al suo posto vanno le convocazioni del backup
     delete from callups where match_id = nid;
     newm := newm || nid; nm := nm + 1;
@@ -921,3 +923,84 @@ begin
 end $$;
 revoke all on function public.finish_match(uuid, int, int, boolean) from public, anon;
 grant execute on function public.finish_match(uuid, int, int, boolean) to authenticated;
+
+-- ---------- aggiornamento: attivazione programmata delle partite (dicembre 2026) ----------
+-- opens_at pieno = partita programmata: la vedono solo admin e mister e non parte nessuna notifica.
+-- All'orario scelto open_matches() svuota opens_at: la partita diventa visibile a tutti e parte la convocazione.
+alter table public.matches add column if not exists opens_at timestamptz;
+
+create or replace function public.can_see_match(mid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from matches m where m.id = mid and is_member(m.group_id)
+    and (m.opens_at is null or is_admin(m.group_id) or is_mister(m.group_id)));
+$$;
+drop policy if exists m_sel on public.matches;
+create policy m_sel on public.matches for select to authenticated using (
+  is_member(group_id) and (opens_at is null or is_admin(group_id) or is_mister(group_id)));
+drop policy if exists c_sel on public.callups;
+create policy c_sel on public.callups for select to authenticated using (can_see_match(match_id));
+drop policy if exists e_sel on public.events;
+create policy e_sel on public.events for select to authenticated using (can_see_match(match_id));
+drop policy if exists v_sel on public.votes;
+create policy v_sel on public.votes for select to authenticated using (can_see_match(match_id));
+
+-- se una partita programmata comincia o si conclude, si attiva comunque
+create or replace function public.tg_match_opens() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.status = 'done' or new.clock_start is not null then new.opens_at := null; end if;
+  return new;
+end $$;
+drop trigger if exists match_opens on public.matches;
+create trigger match_opens before insert or update on public.matches for each row execute function public.tg_match_opens();
+
+-- nessuna notifica per una partita ancora programmata (né durante un'importazione)
+create or replace function public.push_send(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare u text; k text;
+begin
+  if coalesce(current_setting('app.import', true), '') = '1' then return; end if;
+  if exists (select 1 from matches where id = (p->>'m')::uuid and opens_at is not null) then return; end if;
+  select decrypted_secret into u from vault.decrypted_secrets where name = 'push_url';
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
+  if u is null or k is null then return; end if;
+  perform net.http_post(url := u, body := p || jsonb_build_object('by', auth.uid()),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k), timeout_milliseconds := 10000);
+exception when others then null; -- una notifica persa non deve mai bloccare l'app
+end $$;
+revoke all on function public.push_send from public, anon, authenticated;
+
+create or replace function public.tg_push_match() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then perform push_send(jsonb_build_object('t', 'conv', 'm', new.id));
+  elsif old.status = 'sched' and new.status = 'done' then perform push_send(jsonb_build_object('t', 'end', 'm', new.id));
+  elsif old.clock_start is null and new.clock_start is not null and new.clock_acc = 0 then perform push_send(jsonb_build_object('t', 'kick', 'm', new.id));
+  elsif old.opens_at is not null and new.opens_at is null and new.starts_at > now() then perform push_send(jsonb_build_object('t', 'conv', 'm', new.id));
+  end if;
+  return null;
+end $$;
+drop trigger if exists push_match on public.matches;
+create trigger push_match after insert or update of status, clock_start, opens_at on public.matches for each row execute function public.tg_push_match();
+
+-- il promemoria aspetta che la partita sia attiva
+create or replace function public.push_reminders() returns void
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in update matches set reminded_at = now()
+    where status = 'sched' and opens_at is null and reminded_at is null and starts_at between now() and now() + interval '3 hours' returning id loop
+    perform push_send(jsonb_build_object('t', 'rem', 'm', r.id));
+  end loop;
+end $$;
+revoke all on function public.push_reminders from public, anon, authenticated;
+
+-- ogni minuto attiva le partite arrivate al loro orario
+create or replace function public.open_matches() returns void
+language sql security definer set search_path = public as $$
+  update matches set opens_at = null where opens_at <= now();
+$$;
+revoke all on function public.open_matches from public, anon, authenticated;
+select cron.schedule('spogliatoio-attiva-partite', '* * * * *', 'select public.open_matches()');
+-- il registro dei job conserva solo l'ultima settimana
+select cron.schedule('spogliatoio-pulizia-registro', '15 4 * * *', $$delete from cron.job_run_details where end_time < now() - interval '7 days'$$);

@@ -46,6 +46,7 @@ L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della w
 - La partita ha le schede Convocati, Squadre, Formazione, Diretta, Tabellino, MVP, che si cambiano anche scorrendo di lato. Squadre, modulo e colori li fanno l'admin, chi ha creato la partita e fino a due capitani scelti dall'admin.
 - Ogni giocatore (o l'admin) può segnarsi infortunato dalla sua scheda: compare una croce rossa accanto al nome.
 - Chi ha già l'app può incollare il link d'invito (o solo il codice) nel campo "Hai un link d'invito?" in Partite o nel Profilo.
+- Attivazione programmata: creando una partita, admin e mister possono spuntare "Attiva più tardi" e scegliere giorno e ora. Fino ad allora la vedono solo loro; poi (entro un minuto, job `pg_cron` ogni minuto) compare a tutti e parte la notifica di convocazione. "Attiva ora" la apre subito.
 - Risultato senza marcatori: nel Tabellino l'admin scrive solo il punteggio. Se la partita non è ancora conclusa ("Scrivi il risultato finale") la chiude nello stesso passaggio; se è già conclusa usa "Modifica risultato".
 - In ogni partita "Avvisa su WhatsApp" prepara i messaggi già scritti (convocazione, chi c'è, cerchiamo giocatori, squadre, risultato).
 - Ognuno attiva le notifiche dal proprio telefono (avviso in cima a Partite o Profilo > Notifiche) e sceglie quali ricevere. Su iPhone servono l'app sulla schermata Home e iOS 16.4 o successivo.
