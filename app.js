@@ -679,7 +679,7 @@ function tConv(m) {
     <div class="prog"><i style="width:${c.y / c.t * 100}%;background:#169c5a"></i><i style="width:${c.w / c.t * 100}%;background:var(--line)"></i><i style="width:${c.n / c.t * 100}%;background:#d6223a"></i></div>
     <p class="small mut" style="margin-top:8px">${c.y >= need ? 'Numero raggiunto: si gioca. Chi risponde adesso entra in riserva e prende il posto di chi rinuncia.' : (need - c.y === 1 ? 'Manca 1 giocatore.' : `Mancano ${need - c.y} giocatori.`)}</p></div></div>
     <div class="card" style="margin-top:10px">${ord.map(row).join('') || '<p class="empty">Nessun convocato.</p>'}</div>
-    ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente</p>'}
+    ${lock ? '' : '<p class="small mut legend"><span class="dot y"></span>Pres. = presente <span class="dot r"></span>Ris. = riserva <span class="dot n"></span>Ass. = assente<br>Ripremi Ass. per togliere l\'assenza.</p>'}
     ${lock ? '<p class="lock">Partita conclusa: le convocazioni sono chiuse.</p>' : adm ? '' : '<p class="lock">Puoi cambiare solo la tua risposta. L\'admin gestisce gli altri.</p>'}
     ${canEditM(m) ? `<div class="row" style="margin-top:22px">${!lock ? `<button class="btn ghost sm" data-act="editm" data-m="${m.id}">${m.op ? 'Modifica data, campo e attivazione' : 'Modifica data e campo'}</button>` : ''}<button class="btn ghost sm" data-act="delm" data-m="${m.id}">Elimina partita</button></div>` : ''}`;
 }
@@ -1197,7 +1197,8 @@ function cuSeg(m, p, ed, long) {
   const b = (k, ab, l) => `<button class="${k} ${v === l ? 'on' : ''}" ${ed && (l !== 'reserve' || v === 'reserve' || full(m)) ? '' : 'disabled'} aria-pressed="${v === l}" aria-label="${ab[1]}" title="${ab[1]}" data-act="cu" data-m="${m.id}" data-p="${p}" data-v="${l}">${long ? ab[1] + (l === 'reserve' && v === 'reserve' ? ' ' + resN(m, p) : '') : ab[0]}</button>`;
   return `<div class="seg rsp${long ? ' big' : ''}" role="group" aria-label="Risposta di ${nm(p)}">${b('y', ['Pres.', 'Presente'], 'present')}${b('r', ['Ris.', 'Riserva'], 'reserve')}${b('n', ['Ass.', 'Assente'], 'absent')}</div>`;
 }
-const CU_TXT = {present: 'presente', absent: 'assente', reserve: 'in riserva'};
+const CU_TXT = {present: 'presente', absent: 'assente', reserve: 'in riserva', pending: 'assenza tolta, in attesa di risposta'};
+let cuAt = 0; // ora dell'ultima risposta segnata
 function cuAsk(m, p, v) {
   const self = p === meIn(m.g), nx = resQ(m).find(x => x !== p), when = `${day(m.dt)} alle ${hm(m.dt)}`;
   const who = nx ? `Il tuo posto passa a <b>${nm(nx)}</b>, prima riserva.` : 'Il posto resta libero: nessuno è in riserva.';
@@ -1209,7 +1210,7 @@ function cuAsk(m, p, v) {
 async function setCu(m, p, v) {
   const was = m.cu[p];
   let want = v === 'present' && was !== 'present' && full(m) ? 'reserve' : v === 'reserve' && !full(m) ? 'present' : v;
-  m.cu[p] = want; m.ra[p] = Date.now();
+  m.cu[p] = want; cuAt = Date.now(); m.ra[p] = want === 'pending' ? 0 : cuAt;
   if (want !== 'present') { m.A.p = m.A.p.filter(x => x !== p); m.B.p = m.B.p.filter(x => x !== p); }
   if (was === 'present') { const nx = resQ(m)[0]; if (nx && counts(m).y < m.fmt * 2) m.cu[nx] = 'present'; }
   render();
@@ -1253,7 +1254,12 @@ document.addEventListener('click', async e => {
   else if (a === 'wx') wxModal(m);
   else if (a === 'cu' || a === 'cuok') {
     const p = b.dataset.p, v = b.dataset.v;
-    if (!p || m.cu[p] === v) return;
+    if (!p) return;
+    if (m.cu[p] === v) {
+      // ripremere "Assente" toglie l'assenza; un doppio tocco involontario non conta
+      if (a === 'cu' && v === 'absent' && Date.now() - cuAt > 700) setCu(m, p, 'pending');
+      return;
+    }
     // chi rinuncia al posto deve confermare: lo dice chi prende il suo posto
     if (a === 'cu' && m.cu[p] === 'present' && v !== 'present') { cuAsk(m, p, v); return; }
     if (a === 'cuok') closeModal();

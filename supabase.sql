@@ -1004,3 +1004,41 @@ revoke all on function public.open_matches from public, anon, authenticated;
 select cron.schedule('spogliatoio-attiva-partite', '* * * * *', 'select public.open_matches()');
 -- il registro dei job conserva solo l'ultima settimana
 select cron.schedule('spogliatoio-pulizia-registro', '15 4 * * *', $$delete from cron.job_run_details where end_time < now() - interval '7 days'$$);
+
+-- ---------- aggiornamento: togliere l'assenza (dicembre 2026) ----------
+-- Ripremendo "Assente" il giocatore torna in attesa di risposta (vale per la propria risposta e, per l'admin, per quella di tutti).
+create or replace function public.set_callup(p_match uuid, p_player uuid, p_status text) returns text
+language plpgsql security definer set search_path = public as $$
+declare m matches; was text; st text := p_status; n int;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null then raise exception 'Partita non trovata'; end if;
+  if m.status <> 'sched' then raise exception 'Convocazioni chiuse'; end if;
+  if p_status not in ('present', 'absent', 'reserve', 'pending') then raise exception 'Risposta non valida'; end if;
+  if not (is_admin(m.group_id) or exists (select 1 from players where id = p_player and group_id = m.group_id and user_id = auth.uid())) then
+    raise exception 'Non puoi cambiare questa risposta';
+  end if;
+  select status into was from callups where match_id = p_match and player_id = p_player;
+  if was = st then return st; end if;
+  -- togliere l'assenza: si torna in attesa di risposta, solo da assente
+  if st = 'pending' then
+    if was is distinct from 'absent' then raise exception 'Si può togliere solo un''assenza'; end if;
+    update callups set status = 'pending', responded_at = null where match_id = p_match and player_id = p_player;
+    return st;
+  end if;
+  -- a partita piena "ci sono" diventa riserva; la riserva esiste solo a partita piena
+  select count(*) into n from callups where match_id = p_match and status = 'present';
+  if st = 'present' and n >= m.fmt * 2 then st := 'reserve'; end if;
+  if st = 'reserve' and n < m.fmt * 2 then st := 'present'; end if;
+  if was = st then return st; end if;
+  insert into callups(match_id, player_id, status, responded_at) values (p_match, p_player, st, now())
+  on conflict (match_id, player_id) do update set status = excluded.status, responded_at = now();
+  if st <> 'present' then
+    update matches set
+      team_a = jsonb_set(team_a, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_a->'p') x where x <> to_jsonb(p_player::text)), '[]')),
+      team_b = jsonb_set(team_b, '{p}', coalesce((select jsonb_agg(x) from jsonb_array_elements(team_b->'p') x where x <> to_jsonb(p_player::text)), '[]'))
+    where id = p_match;
+  end if;
+  if was = 'present' then perform fill_reserves(p_match); end if;
+  return st;
+end $$;
