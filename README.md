@@ -5,6 +5,7 @@ App web (PWA) per organizzare il calcetto: gruppi con link d'invito e regole, co
 ## File
 - `index.html`, `style.css`, `app.js`: l'app
 - `config.js`: indirizzo e chiave pubblica del progetto Supabase, e `DONATE_URL` per il banner "Offrimi una birra" (oggi https://ko-fi.com/terzotempo; vuoto = banner nascosto)
+- `privacy.html`, `elimina-account.html`: pagine richieste da Google Play; l'email di contatto è `CONTACT_EMAIL` in `config.js`
 - `supabase.sql`: tabelle, permessi e funzioni del database (in fondo la parte delle notifiche push)
 - `supabase/functions/push/index.ts`: funzione Supabase che spedisce le notifiche push
 - `manifest.webmanifest`, `sw.js`, `icons/`: installazione sul telefono, logo, icone e schermata di avvio (`icons/splash-bg.jpg`, `icons/logo-text.png`)
@@ -36,6 +37,9 @@ Carica la cartella in un repository GitHub, poi **Settings > Pages > Deploy from
 
 ## 3. App Android (APK)
 L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della web app (Trusted Web Activity): mostra il sito, quindi si aggiorna insieme a lui e non va ricompilato per ogni modifica. Si installa a mano (consentendo le app da fonti sconosciute) finché non è su Google Play. La barra dell'indirizzo sparisce solo quando c'è `https://pianaecasti-oristano.github.io/.well-known/assetlinks.json`. Se l'app cambia indirizzo serve un APK nuovo, firmato con la stessa chiave.
+
+### Google Play
+GitHub Actions compila anche il pacchetto `.aab` (Android App Bundle), da firmare con la stessa chiave. A ogni nuovo caricamento aumenta `versionCode` in `android/app/build.gradle`. Nell'app Android il banner "Offrimi una birra" è nascosto (l'app si apre con `?app=android`). In `assetlinks.json` va l'impronta della chiave con cui Google Play firma l'app, oltre a quella dell'APK se le due sono diverse.
 
 ## Come si usa
 - Sei schede in basso: Partite, Giocatori, Statistiche, Campi, Gruppo, Profilo.

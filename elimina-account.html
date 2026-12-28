@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eliminare l'account · Terzo Tempo</title>
+<meta name="theme-color" content="#14161b">
+<link rel="icon" href="icons/favicon-64.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+<style>.legal{padding-top:20px;padding-bottom:40px}.legal h1{font-size:34px;margin:0 0 6px}.legal h2{margin-top:26px}.legal li{margin:6px 0}.legal ul,.legal ol{padding-left:22px}.legal a{color:var(--accink)}</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="bar"><a class="logo" href="./" aria-label="Terzo Tempo, home"><img src="icons/icon-192.png" width="36" height="36" alt=""> Terzo Tempo</a></div></div></header>
+<main class="wrap legal">
+<h1>Eliminare l'account</h1>
+<p>Come cancellare l'account di <b>Terzo Tempo</b> e i dati collegati.</p>
+<h2>Dall'app</h2>
+<ol><li>Apri <a href="./#profilo">Terzo Tempo</a> e accedi.</li><li>Vai su <b>Profilo</b> e scorri fino ad <b>Account</b>.</li><li>Tocca <b>Elimina account</b>, scrivi ELIMINA e conferma.</li></ol>
+<p>La cancellazione è immediata. Se sei l'unico admin di un gruppo con altri iscritti, prima nomina un altro admin.</p>
+<h2>Senza l'app</h2>
+<p>Scrivi a <span class="mail"></span> dall'indirizzo con cui ti sei registrato, con oggetto "Elimina account Terzo Tempo". Lo cancelliamo entro 30 giorni.</p>
+<h2>Cosa si cancella</h2>
+<ul><li>Email, password, nome, ruolo, capacità, stato di infortunio.</li><li>Iscrizione alle notifiche e preferenze.</li><li>I gruppi in cui nessun altro ha un account, con tutte le loro partite.</li></ul>
+<h2>Cosa resta</h2>
+<p>Nei gruppi con altri iscritti restano le partite già giocate (presenze, gol, voti), intestate a "Ex giocatore". Eventuali copie dei dati scaricate dagli admin restano a loro.</p>
+<p><a href="privacy.html">Informativa sulla privacy</a></p>
+</main>
+<script src="config.js"></script>
+<script>
+const mail = (window.SPOGLIATOIO_CONFIG.CONTACT_EMAIL || '').trim();
+document.querySelectorAll('.mail').forEach(e => {
+  if (!mail) { e.textContent = 'l\'email indicata nella pagina dell\'app su Google Play'; return; }
+  const a = document.createElement('a'); a.href = 'mailto:' + mail; a.textContent = mail; e.replaceChildren(a);
+});
+</script>
+</body>
+</html>

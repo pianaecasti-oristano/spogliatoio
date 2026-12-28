@@ -229,7 +229,7 @@ function vAuth() {
       <div><label for="ap">Password</label><input id="ap" type="password" required minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}"></div>
       ${authErr ? `<p class="err">${esc(authErr)}</p>` : ''}
       <button class="btn" style="width:100%" ${busy ? 'disabled' : ''}>${busy ? 'Un attimo…' : up ? 'Crea account' : 'Accedi'}</button>
-      ${up ? '' : '<p class="small mut" style="text-align:center">Password dimenticata? Chiedi all\'admin del tuo gruppo.</p>'}
+      ${up ? '<p class="small mut" style="text-align:center">Creando l\'account accetti l\'<a href="privacy.html">informativa sulla privacy</a>.</p>' : '<p class="small mut" style="text-align:center">Password dimenticata? Chiedi all\'admin del tuo gruppo.</p>'}
     </form></div>`;
 }
 function vNewPass() {
@@ -335,7 +335,14 @@ const RULES_EX = `1. Conferma o disdici entro il giorno prima della partita.
 4. Al campo 10 minuti prima, scarpe già allacciate.
 5. Niente entrate pericolose: si gioca per divertirsi.
 6. Il terzo tempo non si salta.`;
-const DONATE = (CFG.DONATE_URL || '').trim();
+// dentro l'app Android il banner non compare: Google Play limita i link a pagamenti esterni
+const inTwa = (() => {
+  try {
+    if (new URLSearchParams(location.search).get('app') === 'android' || document.referrer.startsWith('android-app://it.terzotempo.app')) sessionStorage.setItem('twa', '1');
+    return sessionStorage.getItem('twa') === '1';
+  } catch { return false; }
+})();
+const DONATE = inTwa ? '' : (CFG.DONATE_URL || '').trim();
 const donateCard = () => DONATE ? `<a class="donate" href="${esc(DONATE)}" target="_blank" rel="noopener"><span class="dic" aria-hidden="true">🍺</span><span><b>Ti piace Terzo Tempo?</b><br><span class="small">Offrimi una birra o un caffè: aiuta a tenere viva l'app.</span></span><span class="chev" aria-hidden="true">›</span></a>` : '';
 function vGroup() {
   const g = curG();
@@ -980,8 +987,10 @@ function vProfile() {
     <form id="pwf" style="margin-top:14px"><label for="pw1">Cambia password</label>
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
       <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
-    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button></div>
-    ${donateCard()}`;
+    <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button>
+    <button class="btn ghost" style="margin-top:8px;width:100%" data-act="delacc">Elimina account</button></div>
+    ${donateCard()}
+    <p class="note" style="text-align:center"><a href="privacy.html" style="color:inherit">Informativa sulla privacy</a></p>`;
 }
 
 /* ---------- esporta e importa i dati (solo admin) ---------- */
@@ -1457,6 +1466,13 @@ document.addEventListener('click', async e => {
     await reload();
     toast(`Importati: ${data.players} giocatori, ${data.matches} partite, ${data.fields} campi`);
   }
+  else if (a === 'delacc') {
+    const gone = G.filter(g => !P.some(p => p.g === g.id && p.act && p.uid && p.uid !== user.id)); // gruppi dove nessun altro ha un account
+    modal(`<h3 style="font-size:26px">Eliminare il tuo account?</h3><p class="small mut" style="margin-top:6px">Si cancellano per sempre email, password, nome, capacità e notifiche. Nei gruppi le partite già giocate restano, ma al posto del tuo nome compare "Ex giocatore".</p>
+      ${gone.length ? `<p class="small" style="margin-top:8px"><b>Si cancella anche ${gone.map(g => esc(g.n)).join(', ')}</b> con tutte le partite, perché nessun altro ha un account.</p>` : ''}
+      <form id="delf"><label for="dela" style="margin-top:12px">Per confermare scrivi ELIMINA</label><input id="dela" required autocomplete="off" autocapitalize="characters" pattern="\\s*[Ee][Ll][Ii][Mm][Ii][Nn][Aa]\\s*" title="Scrivi ELIMINA">
+      <div class="row" style="margin-top:16px"><button type="button" class="btn ghost" data-act="cancel">Annulla</button><button class="btn danger sp">Elimina account</button></div></form>`);
+  }
   else if (a === 'logout') { if (pushOn) await pushDisable(true); await sb.auth.signOut(); }
   else if (a === 'pushon') pushEnable();
   else if (a === 'wa') waModal(mt(b.dataset.m));
@@ -1741,6 +1757,12 @@ document.addEventListener('submit', async e => {
     const sk = Object.fromEntries(SK.map(([k]) => [k, +v('sk-' + k)])), x = pl(f.dataset.p);
     closeModal(); x.sk = sk; render();
     if (await db(sb.rpc('set_skills', {p_player: x.id, p_skills: sk}), `Valutazione di ${x.n}: ${ovr(sk)}`)) await reload();
+  } else if (f.id === 'delf') {
+    const {error} = await sb.rpc('delete_my_account');
+    if (error) { closeModal(); toast(errMsg(error)); return; }
+    closeModal(); if (pushOn) await pushDisable(true).catch(() => {});
+    await sb.auth.signOut({scope: 'local'}).catch(() => {});
+    location.hash = 'home'; toast('Account eliminato');
   } else if (f.id === 'namef') {
     const n = v('mn').trim(); if (!n) return;
     const {data, error} = await sb.auth.updateUser({data: {name: n}});

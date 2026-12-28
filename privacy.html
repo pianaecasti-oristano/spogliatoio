@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informativa sulla privacy · Terzo Tempo</title>
+<meta name="theme-color" content="#14161b">
+<link rel="icon" href="icons/favicon-64.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+<style>.legal{padding-top:20px;padding-bottom:40px}.legal h1{font-size:34px;margin:0 0 6px}.legal h2{margin-top:26px}.legal li{margin:6px 0}.legal ul,.legal ol{padding-left:22px}.legal a{color:var(--accink)}</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="bar"><a class="logo" href="./" aria-label="Terzo Tempo, home"><img src="icons/icon-192.png" width="36" height="36" alt=""> Terzo Tempo</a></div></div></header>
+<main class="wrap legal">
+<h1>Informativa sulla privacy</h1>
+<p class="mut">App Terzo Tempo. Ultimo aggiornamento: 28 dicembre 2026.</p>
+<p>Terzo Tempo serve a organizzare partite di calcetto tra amici. Il titolare del trattamento è Luca Piana (Italia), sviluppatore dell'app. Per domande sui tuoi dati scrivi a <span class="mail"></span>.</p>
+<h2>Quali dati usiamo</h2>
+<ul>
+<li><b>Account:</b> email, password (salvata solo in forma cifrata) e il nome che scegli.</li>
+<li><b>Dati di gioco:</b> gruppi, ruolo, livello e capacità, convocazioni, squadre, gol, assist, cartellini, voti MVP, risultati.</li>
+<li><b>Infortunio:</b> se tu o l'admin segnate che sei infortunato, il gruppo lo vede. È facoltativo e si toglie quando vuoi. Non chiediamo il tipo di infortunio.</li>
+<li><b>Notifiche:</b> se le attivi, l'indirizzo tecnico che serve per mandarle al tuo dispositivo e quali hai scelto.</li>
+<li><b>Posizione:</b> solo se, aggiungendo un campo, tocchi il pulsante per usare la posizione attuale. Serve a mettere il segnaposto del campo; si salva la posizione del campo, non i tuoi spostamenti.</li>
+<li><b>Microfono:</b> solo se usi il comando vocale per segnare un gol. La voce viene trasformata in testo dal servizio del browser (per esempio Google o Apple); noi non registriamo e non conserviamo l'audio.</li>
+</ul>
+<p>Non ci sono pubblicità né strumenti di profilazione, e i dati non si vendono.</p>
+<h2>Perché li usiamo</h2>
+<p>Per far funzionare l'app che hai scelto di usare: farti accedere, gestire le partite del gruppo, mostrare le statistiche. Notifiche, posizione, microfono e infortunio si basano sul tuo consenso, che puoi ritirare in ogni momento.</p>
+<h2>Chi li vede</h2>
+<ul>
+<li>I membri dei tuoi gruppi vedono nome e dati di gioco, non la tua email.</li>
+<li>L'admin di un gruppo gestisce la rosa e può scaricare una copia dei dati del gruppo.</li>
+<li>Chi ha il link d'invito vede il nome del gruppo e i nomi dei giocatori ancora senza account.</li>
+</ul>
+<h2>Servizi che usiamo</h2>
+<ul>
+<li><b>Supabase:</b> conserva account e dati dell'app, su server nell'Unione Europea (Francoforte).</li>
+<li><b>GitHub Pages</b> (pagine dell'app) e <b>Google Fonts</b> (caratteri): ricevono l'indirizzo IP, come ogni sito.</li>
+<li><b>Open-Meteo</b> (meteo), <b>OpenStreetMap, Nominatim e Photon</b> (mappe e ricerca indirizzi): ricevono l'indirizzo IP e la posizione del campo o l'indirizzo cercato.</li>
+<li><b>Google, Apple o Mozilla:</b> consegnano le notifiche al dispositivo, se le attivi.</li>
+</ul>
+<p>Alcuni di questi fornitori possono trattare dati tecnici fuori dall'Unione Europea, con le garanzie previste dal GDPR. WhatsApp, Google Maps, Waze e gli altri siti si aprono solo se tocchi il pulsante relativo, e valgono le loro regole.</p>
+<h2>Sicurezza</h2>
+<p>I dati viaggiano su connessione cifrata (HTTPS) e ogni utente può leggere solo quelli dei propri gruppi.</p>
+<h2>Per quanto tempo e come cancellarli</h2>
+<p>Conserviamo i dati finché hai un account. Puoi eliminarlo da solo da <b>Profilo &gt; Elimina account</b> o seguendo <a href="elimina-account.html">questa pagina</a>. Si cancellano email, password, nome, capacità e notifiche; le partite già giocate restano nel gruppo senza il tuo nome. Eventuali copie scaricate dagli admin restano a loro.</p>
+<h2>I tuoi diritti</h2>
+<p>Puoi chiedere di vedere, correggere, cancellare, limitare o ricevere i tuoi dati, e opporti al loro uso, scrivendo a <span class="mail"></span>. Puoi anche rivolgerti al <a href="https://www.garanteprivacy.it" rel="noopener">Garante per la protezione dei dati personali</a>.</p>
+<h2>Età</h2>
+<p>Terzo Tempo è pensata per adulti e non si rivolge ai bambini.</p>
+<h2>Modifiche</h2>
+<p>Se questa informativa cambia, aggiorniamo questa pagina e la data in alto.</p>
+</main>
+<script src="config.js"></script>
+<script>
+const mail = (window.SPOGLIATOIO_CONFIG.CONTACT_EMAIL || '').trim();
+document.querySelectorAll('.mail').forEach(e => {
+  if (!mail) { e.textContent = 'l\'email indicata nella pagina dell\'app su Google Play'; return; }
+  const a = document.createElement('a'); a.href = 'mailto:' + mail; a.textContent = mail; e.replaceChildren(a);
+});
+</script>
+</body>
+</html>
