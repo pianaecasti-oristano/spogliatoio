@@ -1061,7 +1061,9 @@ begin
       raise exception 'Prima nomina un altro admin nel gruppo "%"', r.name;
     end if;
     if not r.others then
+      perform set_config('app.score_rpc', '1', true); -- i risultati bloccati impedirebbero la cancellazione
       update matches set score_locked = false where group_id = r.id and score_locked;
+      perform set_config('app.score_rpc', '', true);
       delete from groups where id = r.id;
     end if;
   end loop;
