@@ -988,9 +988,9 @@ function vProfile() {
       <div class="fg"><input id="pw1" type="password" minlength="6" required autocomplete="new-password" placeholder="Nuova password" aria-label="Nuova password"><input id="pw2" type="password" minlength="6" required autocomplete="new-password" placeholder="Ripetila" aria-label="Ripeti la nuova password"></div>
       <button class="btn ghost" style="margin-top:8px;width:100%">Salva la nuova password</button></form>
     <button class="btn ghost" style="margin-top:12px;width:100%" data-act="logout">Esci</button>
-    <button class="btn ghost del" style="margin-top:8px;width:100%" data-act="delacc">Elimina account</button></div>
+    <button class="btn ghost" style="margin-top:8px;width:100%" data-act="delacc">Elimina account</button></div>
     ${donateCard()}
-    <p class="note" style="text-align:center"><a href="privacy.html">Informativa sulla privacy</a></p>`;
+    <p class="note" style="text-align:center"><a href="privacy.html" style="color:inherit">Informativa sulla privacy</a></p>`;
 }
 
 /* ---------- esporta e importa i dati (solo admin) ---------- */
