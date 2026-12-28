@@ -1,0 +1,34 @@
+{
+  "name": "terzo-tempo-pc",
+  "productName": "Terzo Tempo",
+  "version": "1.0.0",
+  "description": "Terzo Tempo per PC: il calcetto con gli amici",
+  "author": "Terzo Tempo",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "it.terzotempo.pc",
+    "productName": "Terzo Tempo",
+    "electronLanguages": ["it", "en-US"],
+    "files": ["main.js", "offline.html", "icon.png"],
+    "win": { "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Terzo Tempo",
+      "artifactName": "TerzoTempo-Setup.${ext}",
+      "installerLanguages": ["it_IT"],
+      "language": "1040"
+    }
+  }
+}

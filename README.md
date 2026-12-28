@@ -37,6 +37,9 @@ Carica la cartella in un repository GitHub, poi **Settings > Pages > Deploy from
 ## 3. App Android (APK)
 L'APK `TerzoTempo.apk` (pacchetto `it.terzotempo.app`) è un contenitore della web app (Trusted Web Activity): mostra il sito, quindi si aggiorna insieme a lui e non va ricompilato per ogni modifica. Si installa a mano (consentendo le app da fonti sconosciute) finché non è su Google Play. La barra dell'indirizzo sparisce solo quando c'è `https://pianaecasti-oristano.github.io/.well-known/assetlinks.json`. Se l'app cambia indirizzo serve un APK nuovo, firmato con la stessa chiave.
 
+## 4. App per PC (Windows)
+Nella cartella `pc/` c'è un contenitore Electron della web app per Windows 10 e 11 a 64 bit: mostra il sito, quindi stesso account, stessi dati e aggiornamenti automatici. Va ricompilato solo se cambia qualcosa in `pc/` (alza `version` in `pc/package.json`), se l'app cambia indirizzo o per aggiornare Electron. Lo compila e lo prova GitHub Actions (`.github/workflows/pc.yml`), che mette `TerzoTempo-Setup.exe` in una bozza di release. Non è firmato: al primo avvio Windows può mostrare l'avviso SmartScreen. Nell'app per PC non ci sono notifiche push né comando vocale (`PC` in `app.js`).
+
 ## Come si usa
 - Sei schede in basso: Partite, Giocatori, Statistiche, Campi, Gruppo, Profilo.
 - Chi crea un gruppo ne è admin; può nominare altri admin dalla rosa. Nella scheda Gruppo scrive le regole.
