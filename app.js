@@ -107,7 +107,8 @@ const liveMin = m => Math.min(200, Math.floor(el(m) / 60) + 1);
 const clock = s => { s = Math.floor(s); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const defTab = m => m.st === 'done' ? 'tab' : m.cs ? 'live' : 'conv';
 const pct = s => s.pr ? Math.round(s.w / s.pr * 100) : 0;
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const PC = /TerzoTempoPC/.test(navigator.userAgent); // app per Windows (cartella pc/): niente push né comando vocale
+const standalone = () => PC || matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
 // giocatori in ordine di presenze (partite concluse giocate), poi per nome
 const byPres = (ids, gid) => { const pr = Object.fromEntries(ids.map(p => [p, stats(p, gid).pr])); return ids.slice().sort((a, b) => pr[b] - pr[a] || pl(a).n.localeCompare(pl(b).n)); };
@@ -890,7 +891,7 @@ function tMvp(m) {
 }
 
 /* ---------- notifiche push ---------- */
-const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushOk = () => !PC && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function checkPush() {
   if (!pushOk() || !navigator.serviceWorker.controller && location.protocol !== 'https:') { pushOn = false; return; }
   navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => { const v = !!s && Notification.permission === 'granted'; if (v !== pushOn) { pushOn = v; safeRender(); } }).catch(() => {});
@@ -941,7 +942,8 @@ function nAsk() {
 function vNotif() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   let h;
-  if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
+  if (PC) h = '<p class="small">Le notifiche arrivano sul telefono: attivale da lì. Qui sul PC vedi gli aggiornamenti in diretta mentre l\'app è aperta.</p>';
+  else if (!pushOk()) h = ios ? '<p class="small">Su iPhone le notifiche arrivano solo se Terzo Tempo è sulla schermata Home: in Safari tocca <b>Condividi</b>, poi <b>Aggiungi a schermata Home</b>, e apri l\'app da lì.</p>'
     : '<p class="small">Questo browser non supporta le notifiche. Prova con Chrome.</p>';
   else if (Notification.permission === 'denied') h = '<p class="small">Hai bloccato le notifiche per Terzo Tempo. Riattivale dalle impostazioni del telefono (Impostazioni del sito &gt; Notifiche) e torna qui.</p>';
   else if (pushOn === null) h = '<p class="small mut">Controllo…</p>';
@@ -1929,7 +1931,7 @@ async function addGoal(mm, g) {
   if (r) { mm.goals.push({id: r.id, p: r.player_id, a: r.assist_id, m: r.minute, o: !!r.own}); mm.goals.sort((x, y) => x.m - y.m); buzz([120]); }
   render();
 }
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SR = PC ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
 const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 function lev(a, b) {
   const d = Array.from({length: a.length + 1}, (_, i) => [i]);

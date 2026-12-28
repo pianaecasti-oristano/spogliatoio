@@ -1,0 +1,47 @@
+name: App per PC
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['pc/**', '.github/workflows/pc.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run: { working-directory: pc, shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm ci --no-audit --no-fund
+      - name: Crea il programma di installazione
+        run: npm run dist
+      - name: Installa come farebbe un utente
+        shell: pwsh
+        run: |
+          Start-Process -Wait dist\TerzoTempo-Setup.exe -ArgumentList '/S'
+          Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Terzo Tempo.exe' | Select-Object FullName
+          Get-ChildItem "$([Environment]::GetFolderPath('Desktop'))\*.lnk","$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Terzo*.lnk" | Select-Object FullName
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Terzo Tempo.exe' | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File $env:GITHUB_ENV -Append
+      - name: Prova l'app installata
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.63.0
+          node prova-windows.js "$EXE"
+      - name: Disinstalla
+        shell: pwsh
+        run: |
+          $dir = Split-Path $env:EXE
+          Start-Process -Wait (Get-ChildItem $dir -Filter 'Uninstall*.exe').FullName -ArgumentList '/S'
+          Start-Sleep 8
+          if (Test-Path $env:EXE) { throw 'non disinstallata' } else { 'disinstallata' }
+      # bozza di release: la vede solo chi gestisce il repository, finché non viene pubblicata
+      - name: Salva il file nella bozza di release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          TAG="pc-v$(node -p "require('./package.json').version")"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Terzo Tempo per PC" --notes "App per Windows 10 e 11 (64 bit)."
+          gh release upload "$TAG" dist/TerzoTempo-Setup.exe dist/prova-windows.png --clobber
