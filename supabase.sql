@@ -1042,3 +1042,33 @@ begin
   if was = 'present' then perform fill_reserves(p_match); end if;
   return st;
 end $$;
+
+-- ---------- eliminazione dell'account dal Profilo (dicembre 2026) ----------
+-- Richiesta da Google Play. Cancella l'utente; nei gruppi dove ci sono altri account le partite restano e il giocatore
+-- diventa "Ex giocatore". I gruppi senza altri account si cancellano del tutto. L'unico admin deve prima nominarne un altro.
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); r record;
+begin
+  if me is null then raise exception 'Devi prima accedere'; end if;
+  for r in select g.id, g.name, p.is_admin,
+      exists (select 1 from players o where o.group_id = g.id and o.active and o.user_id is not null and o.user_id <> me) as others,
+      exists (select 1 from players o where o.group_id = g.id and o.active and o.is_admin and o.user_id is not null and o.user_id <> me) as other_admin
+    from groups g join players p on p.group_id = g.id and p.user_id = me and p.active
+    for update of g
+  loop
+    if r.others and r.is_admin and not r.other_admin then
+      raise exception 'Prima nomina un altro admin nel gruppo "%"', r.name;
+    end if;
+    if not r.others then
+      update matches set score_locked = false where group_id = r.id and score_locked;
+      delete from groups where id = r.id;
+    end if;
+  end loop;
+  update players set name = 'Ex giocatore', skills = null, injured = false, pos = 'J', level = 3,
+    active = false, is_admin = false, is_coach = false, user_id = null
+  where user_id = me;
+  delete from auth.users where id = me;
+end $$;
+revoke all on function public.delete_my_account from public, anon;
+grant execute on function public.delete_my_account to authenticated;
