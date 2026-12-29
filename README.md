@@ -1,5 +1,7 @@
 # Terzo Tempo: come metterlo online
 
+> **Spostata.** L'app ora è su https://terzotempo.github.io/ (codice in [terzotempo/terzotempo.github.io](https://github.com/terzotempo/terzotempo.github.io)). Qui `index.html` rimanda al nuovo indirizzo e `sw.js` tiene vive le notifiche già attive; gli altri file sono la vecchia versione e non sono più usati.
+
 App web (PWA) per organizzare il calcetto: gruppi con link d'invito e regole, convocazioni, squadre con capitani, formazione, diretta con cronometro, tabellino, voto MVP per 48 ore, storico, statistiche, campi con mappa, notifiche push e messaggi WhatsApp pronti. Prima si chiamava Spogliatoio: l'indirizzo è rimasto https://pianaecasti-oristano.github.io/spogliatoio/. Nessun passaggio di build: sono file statici.
 
 ## File
